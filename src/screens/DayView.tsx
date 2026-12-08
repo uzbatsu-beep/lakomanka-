@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Visit } from '../db';
 import { activeServices, visitsOnDate } from '../data/repo';
-import { addDays, formatDateLong, formatMoney, timePart, today } from '../lib/time';
+import { addDays, formatDateLong, formatMoneyRange, timePart, today } from '../lib/time';
 import { visitEnd } from '../lib/visit';
 
 interface Props {
@@ -77,7 +77,9 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
                   <strong>{clients?.get(v.clientId)?.name ?? '…'}</strong>
                   <span>{v.services.map((s) => s.name).join(' + ')}</span>
                 </span>
-                <span className="visit-card__price">{formatMoney(v.agreedPrice)}</span>
+                <span className="visit-card__price">
+                  {formatMoneyRange(v.agreedMinPrice, v.agreedMaxPrice)}
+                </span>
               </button>
             </li>
           ))}

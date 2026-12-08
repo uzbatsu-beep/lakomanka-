@@ -3,20 +3,25 @@ import { addMinutes } from './time';
 
 export interface ServiceDraft {
   name: string;
-  price: number;
+  minPrice: number;
+  maxPrice: number;
   minMinutes: number;
   maxMinutes: number;
 }
 
-/** Правило 1: цена ≥ 0, обе границы положительные, минимум не превышает максимум */
+/** Правило 1: цены ≥ 0, обе границы длительности > 0, минимум не превышает максимум */
 export function validateService(s: ServiceDraft): string | null {
   if (!s.name.trim()) return 'Укажите название услуги';
-  if (!Number.isInteger(s.price) || s.price < 0) return 'Цена должна быть целым числом не меньше 0';
+  if (!Number.isInteger(s.minPrice) || s.minPrice < 0)
+    return 'Минимальная цена должна быть целым числом не меньше 0';
+  if (!Number.isInteger(s.maxPrice) || s.maxPrice < 0)
+    return 'Максимальная цена должна быть целым числом не меньше 0';
+  if (s.minPrice > s.maxPrice) return 'Минимальная цена не может быть больше максимальной';
   if (!Number.isInteger(s.minMinutes) || s.minMinutes <= 0)
     return 'Минимальная длительность должна быть больше 0';
   if (!Number.isInteger(s.maxMinutes) || s.maxMinutes <= 0)
     return 'Максимальная длительность должна быть больше 0';
-  if (s.minMinutes > s.maxMinutes) return 'Минимум не может быть больше максимума';
+  if (s.minMinutes > s.maxMinutes) return 'Минимум длительности не может быть больше максимума';
   return null;
 }
 
@@ -25,21 +30,23 @@ export function snapshot(s: Service): VisitService {
   return {
     serviceId: s.id,
     name: s.name,
-    price: s.price,
+    minPrice: s.minPrice,
+    maxPrice: s.maxPrice,
     minMinutes: s.minMinutes,
     maxMinutes: s.maxMinutes,
   };
 }
 
-/** Правила 2 и 5: границы длительности и цены складываются */
+/** Правила 2 и 5: границы длительности и цен складываются */
 export function summarize(services: readonly VisitService[]) {
   return services.reduce(
     (acc, s) => ({
       minMinutes: acc.minMinutes + s.minMinutes,
       maxMinutes: acc.maxMinutes + s.maxMinutes,
-      basePrice: acc.basePrice + s.price,
+      minBasePrice: acc.minBasePrice + s.minPrice,
+      maxBasePrice: acc.maxBasePrice + s.maxPrice,
     }),
-    { minMinutes: 0, maxMinutes: 0, basePrice: 0 },
+    { minMinutes: 0, maxMinutes: 0, minBasePrice: 0, maxBasePrice: 0 },
   );
 }
 

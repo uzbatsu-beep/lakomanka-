@@ -75,7 +75,7 @@ export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): P
   if (!Number.isInteger(input.durationMinutes) || input.durationMinutes <= 0)
     throw new ValidationError('Длительность должна быть больше 0');
 
-  const { basePrice } = summarize(input.services);
+  const { minBasePrice, maxBasePrice } = summarize(input.services);
   const timestamp = now();
   const visit: Visit = {
     id: newId(),
@@ -84,8 +84,10 @@ export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): P
     durationMinutes: input.durationMinutes,
     status: 'planned',
     services: input.services,
-    basePrice,
-    agreedPrice: basePrice,
+    minBasePrice,
+    maxBasePrice,
+    agreedMinPrice: minBasePrice,
+    agreedMaxPrice: maxBasePrice,
     adjustment: { kind: 'none' },
     createdAt: timestamp,
     updatedAt: timestamp,

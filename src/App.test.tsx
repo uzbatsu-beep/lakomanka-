@@ -15,11 +15,19 @@ afterEach(async () => {
   await db.open();
 });
 
-async function addService(user: ReturnType<typeof userEvent.setup>, name: string, price: string, min: string, max: string) {
+async function addService(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  minPrice: string,
+  maxPrice: string,
+  min: string,
+  max: string,
+) {
   await user.type(screen.getByLabelText('Название'), name);
-  await user.type(screen.getByLabelText('Цена, ₽'), price);
+  await user.type(screen.getByLabelText('Цена от, ₽'), minPrice);
+  if (maxPrice) await user.type(screen.getByLabelText('До, ₽'), maxPrice);
   await user.type(screen.getByLabelText('От, мин'), min);
-  await user.type(screen.getByLabelText('До, мин'), max);
+  if (max) await user.type(screen.getByLabelText('До, мин'), max);
   await user.click(screen.getByRole('button', { name: 'Добавить услугу' }));
   await screen.findByText(name);
 }
@@ -30,8 +38,8 @@ describe('DEV-01 в интерфейсе', () => {
     const first = render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Услуги' }));
-    await addService(user, 'Маникюр', '1500', '60', '90');
-    await addService(user, 'Снятие', '500', '15', '20');
+    await addService(user, 'Маникюр', '1500', '2000', '60', '90');
+    await addService(user, 'Снятие', '500', '', '15', '20');
 
     await user.click(screen.getByRole('button', { name: 'Календарь' }));
     await screen.findByText('Записей нет');
@@ -52,7 +60,7 @@ describe('DEV-01 в интерфейсе', () => {
     await user.click(within(form).getByRole('checkbox', { name: /Снятие/ }));
     expect(within(form).getByText('1 ч 15 мин – 1 ч 50 мин')).toBeTruthy();
     expect(within(form).getByText('1 ч 50 мин, до 11:50')).toBeTruthy();
-    expect(within(form).getByText(/^2\s000 ₽$/)).toBeTruthy();
+    expect(within(form).getByText(/^2\s000 – 2\s500 ₽$/)).toBeTruthy();
 
     await user.click(within(form).getByRole('button', { name: 'Сохранить запись' }));
     await screen.findByText('Анна');
@@ -63,6 +71,7 @@ describe('DEV-01 в интерфейсе', () => {
     const card = await screen.findByRole('button', { name: /Анна/ });
     expect(card.textContent).toContain('10:00');
     expect(card.textContent).toContain('11:50');
+    expect(card.textContent).toMatch(/2\s000 – 2\s500 ₽/);
     expect(card.textContent).toMatch(/Маникюр \+ Снятие|Снятие \+ Маникюр/);
   });
 });

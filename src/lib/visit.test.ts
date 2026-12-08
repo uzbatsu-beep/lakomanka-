@@ -5,14 +5,16 @@ import { findConflict, summarize, validateService } from './visit';
 const removal: VisitService = {
   serviceId: 'a',
   name: 'Снятие',
-  price: 500,
+  minPrice: 400,
+  maxPrice: 500,
   minMinutes: 15,
   maxMinutes: 20,
 };
 const manicure: VisitService = {
   serviceId: 'b',
   name: 'Маникюр',
-  price: 1500,
+  minPrice: 1500,
+  maxPrice: 2000,
   minMinutes: 60,
   maxMinutes: 90,
 };
@@ -24,29 +26,52 @@ const visit = (id: string, start: string, durationMinutes: number, status: Visit
   durationMinutes,
   status,
   services: [],
-  basePrice: 0,
-  agreedPrice: 0,
+  minBasePrice: 0,
+  maxBasePrice: 0,
+  agreedMinPrice: 0,
+  agreedMaxPrice: 0,
   adjustment: { kind: 'none' },
   createdAt: '',
   updatedAt: '',
 });
 
 describe('validateService', () => {
-  it('принимает корректную и фиксированную длительность', () => {
-    expect(validateService({ name: 'Маникюр', price: 1500, minMinutes: 60, maxMinutes: 90 })).toBeNull();
-    expect(validateService({ name: 'Дизайн', price: 100, minMinutes: 10, maxMinutes: 10 })).toBeNull();
+  it('принимает диапазон и фиксированные значения цены и длительности', () => {
+    expect(
+      validateService({ name: 'Маникюр', minPrice: 1500, maxPrice: 2000, minMinutes: 60, maxMinutes: 90 }),
+    ).toBeNull();
+    expect(
+      validateService({ name: 'Дизайн', minPrice: 100, maxPrice: 100, minMinutes: 10, maxMinutes: 10 }),
+    ).toBeNull();
   });
 
-  it('отклоняет минимум больше максимума и нулевую длительность', () => {
-    expect(validateService({ name: 'X', price: 1, minMinutes: 90, maxMinutes: 60 })).not.toBeNull();
-    expect(validateService({ name: 'X', price: 1, minMinutes: 0, maxMinutes: 60 })).not.toBeNull();
-    expect(validateService({ name: ' ', price: 1, minMinutes: 10, maxMinutes: 60 })).not.toBeNull();
+  it('отклоняет некорректные границы цены и длительности', () => {
+    expect(
+      validateService({ name: 'X', minPrice: 2000, maxPrice: 1500, minMinutes: 60, maxMinutes: 90 }),
+    ).not.toBeNull();
+    expect(
+      validateService({ name: 'X', minPrice: -10, maxPrice: 100, minMinutes: 60, maxMinutes: 90 }),
+    ).not.toBeNull();
+    expect(
+      validateService({ name: 'X', minPrice: 1, maxPrice: 1, minMinutes: 90, maxMinutes: 60 }),
+    ).not.toBeNull();
+    expect(
+      validateService({ name: 'X', minPrice: 1, maxPrice: 1, minMinutes: 0, maxMinutes: 60 }),
+    ).not.toBeNull();
+    expect(
+      validateService({ name: ' ', minPrice: 1, maxPrice: 1, minMinutes: 10, maxMinutes: 60 }),
+    ).not.toBeNull();
   });
 });
 
 describe('summarize', () => {
-  it('складывает границы и цены (снятие + маникюр = 75–110 мин, 2 000 ₽)', () => {
-    expect(summarize([removal, manicure])).toEqual({ minMinutes: 75, maxMinutes: 110, basePrice: 2000 });
+  it('складывает границы длительности и цен (снятие + маникюр = 75–110 мин, 1 900–2 500 ₽)', () => {
+    expect(summarize([removal, manicure])).toEqual({
+      minMinutes: 75,
+      maxMinutes: 110,
+      minBasePrice: 1900,
+      maxBasePrice: 2500,
+    });
   });
 });
 

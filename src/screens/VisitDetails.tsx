@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Visit } from '../db';
-import { datePart, formatDateLong, formatDuration, formatMoney, formatRange, timePart } from '../lib/time';
+import { datePart, formatDateLong, formatDuration, formatMoneyRange, formatRange, timePart } from '../lib/time';
 import { visitEnd } from '../lib/visit';
 
 interface Props {
@@ -42,7 +42,7 @@ export function VisitDetails({ visit, onClose }: Props) {
             <li key={s.serviceId}>
               <span className="grow">{s.name}</span>
               <small>{formatRange(s.minMinutes, s.maxMinutes)}</small>
-              <span>{formatMoney(s.price)}</span>
+              <span>{formatMoneyRange(s.minPrice, s.maxPrice)}</span>
             </li>
           ))}
         </ul>
@@ -51,7 +51,7 @@ export function VisitDetails({ visit, onClose }: Props) {
           <dt>Резерв</dt>
           <dd>{formatDuration(visit.durationMinutes)}</dd>
           <dt>Стоимость</dt>
-          <dd className="summary__price">{formatMoney(visit.agreedPrice)}</dd>
+          <dd className="summary__price">{formatMoneyRange(visit.agreedMinPrice, visit.agreedMaxPrice)}</dd>
         </dl>
       </div>
     </div>

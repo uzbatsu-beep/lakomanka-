@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { db, type Client } from '../db';
 import { ClientPicker } from '../components/ClientPicker';
 import { ConflictError, ValidationError, activeServices, createVisit } from '../data/repo';
-import { addMinutes, combine, formatDuration, formatMoney, formatRange, timePart } from '../lib/time';
+import { addMinutes, combine, formatDuration, formatMoneyRange, formatRange, timePart } from '../lib/time';
 import { snapshot, summarize, visitEnd } from '../lib/visit';
 
 interface Props {
@@ -23,7 +23,7 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
   const [saving, setSaving] = useState(false);
 
   const chosen = (services ?? []).filter((s) => selected.includes(s.id)).map(snapshot);
-  const { minMinutes, maxMinutes, basePrice } = summarize(chosen);
+  const { minMinutes, maxMinutes, minBasePrice, maxBasePrice } = summarize(chosen);
   // Правило 2: по умолчанию резервируется верхняя граница
   const duration = maxMinutes;
   const start = combine(date, time);
@@ -88,7 +88,7 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
                   <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} />
                   <span className="grow">{s.name}</span>
                   <small>{formatRange(s.minMinutes, s.maxMinutes)}</small>
-                  <span>{formatMoney(s.price)}</span>
+                  <span>{formatMoneyRange(s.minPrice, s.maxPrice)}</span>
                 </label>
               </li>
             ))}
@@ -104,7 +104,7 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
               {formatDuration(duration)}, до {timePart(addMinutes(start, duration))}
             </dd>
             <dt>Стоимость</dt>
-            <dd className="summary__price">{formatMoney(basePrice)}</dd>
+            <dd className="summary__price">{formatMoneyRange(minBasePrice, maxBasePrice)}</dd>
           </dl>
         )}
 

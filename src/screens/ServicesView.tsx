@@ -2,14 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { ValidationError, activeServices, addService, archiveService } from '../data/repo';
 import { isStoragePersistent } from '../lib/storage';
-import { formatMoney, formatRange } from '../lib/time';
+import { formatMoneyRange, formatRange } from '../lib/time';
 
 const toInt = (s: string) => (s.trim() === '' ? NaN : Number(s));
 
 export function ServicesView() {
   const services = useLiveQuery(() => activeServices(), []);
   const [name, setName] = useState('');
-  const [price, setPrice] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -21,16 +22,19 @@ export function ServicesView() {
 
   const add = async () => {
     try {
-      // Пустой максимум означает фиксированную длительность
+      // Пустой максимум означает фиксированную цену или длительность
+      const priceFrom = toInt(minPrice);
       const minutes = toInt(min);
       await addService({
         name,
-        price: toInt(price),
+        minPrice: priceFrom,
+        maxPrice: maxPrice.trim() === '' ? priceFrom : toInt(maxPrice),
         minMinutes: minutes,
         maxMinutes: max.trim() === '' ? minutes : toInt(max),
       });
       setName('');
-      setPrice('');
+      setMinPrice('');
+      setMaxPrice('');
       setMin('');
       setMax('');
       setError(null);
@@ -49,7 +53,7 @@ export function ServicesView() {
             <li key={s.id}>
               <span className="grow">{s.name}</span>
               <small>{formatRange(s.minMinutes, s.maxMinutes)}</small>
-              <span>{formatMoney(s.price)}</span>
+              <span>{formatMoneyRange(s.minPrice, s.maxPrice)}</span>
               <button
                 type="button"
                 className="icon-btn icon-btn--small"
@@ -75,10 +79,21 @@ export function ServicesView() {
           Название
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Маникюр с покрытием" />
         </label>
-        <label>
-          Цена, ₽
-          <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} />
-        </label>
+        <div className="row">
+          <label className="grow">
+            Цена от, ₽
+            <input inputMode="numeric" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
+          </label>
+          <label className="grow">
+            До, ₽
+            <input
+              inputMode="numeric"
+              value={maxPrice}
+              onChange={(e) => setMaxPrice(e.target.value)}
+              placeholder="как «от»"
+            />
+          </label>
+        </div>
         <div className="row">
           <label className="grow">
             От, мин

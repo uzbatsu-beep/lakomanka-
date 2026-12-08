@@ -73,3 +73,10 @@ export function formatDateLong(date: string): string {
 export function formatMoney(rub: number): string {
   return `${rub.toLocaleString('ru-RU')} ₽`;
 }
+
+/** «1 500 – 2 000 ₽» или «1 500 ₽», если границы совпадают */
+export function formatMoneyRange(min: number, max: number): string {
+  return min === max
+    ? formatMoney(min)
+    : `${min.toLocaleString('ru-RU')} – ${max.toLocaleString('ru-RU')} ₽`;
+}

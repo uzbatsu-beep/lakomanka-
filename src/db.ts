@@ -18,7 +18,8 @@ export interface Client {
 export interface Service {
   id: string;
   name: string;
-  price: number;
+  minPrice: number;
+  maxPrice: number;
   minMinutes: number;
   maxMinutes: number;
   archived: boolean;
@@ -49,7 +50,8 @@ export interface ClosedPeriod {
 export interface VisitService {
   serviceId: string;
   name: string;
-  price: number;
+  minPrice: number;
+  maxPrice: number;
   minMinutes: number;
   maxMinutes: number;
 }
@@ -67,8 +69,10 @@ export interface Visit {
   durationMinutes: number;
   status: VisitStatus;
   services: VisitService[];
-  basePrice: number;
-  agreedPrice: number;
+  minBasePrice: number;
+  maxBasePrice: number;
+  agreedMinPrice: number;
+  agreedMaxPrice: number;
   adjustment: PriceAdjustment;
   createdAt: string;
   updatedAt: string;
@@ -91,6 +95,51 @@ export class PlannerDb extends Dexie {
       closedPeriods: 'id, start, end',
       visits: 'id, start, clientId, status',
     });
+    // v2: диапазон цен у услуг и визитов (minPrice..maxPrice)
+    this.version(2)
+      .stores({
+        clients: 'id, name, phoneDigits',
+        services: 'id, name, archived',
+        workingDays: 'weekday',
+        closedPeriods: 'id, start, end',
+        visits: 'id, start, clientId, status',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('services')
+          .toCollection()
+          .modify((s: Record<string, unknown>) => {
+            if (typeof s.price === 'number') {
+              s.minPrice = s.price;
+              s.maxPrice = s.price;
+              delete s.price;
+            }
+          });
+        await tx
+          .table('visits')
+          .toCollection()
+          .modify((v: Record<string, unknown>) => {
+            if (Array.isArray(v.services)) {
+              for (const item of v.services as Record<string, unknown>[]) {
+                if (typeof item.price === 'number') {
+                  item.minPrice = item.price;
+                  item.maxPrice = item.price;
+                  delete item.price;
+                }
+              }
+            }
+            if (typeof v.basePrice === 'number') {
+              v.minBasePrice = v.basePrice;
+              v.maxBasePrice = v.basePrice;
+              delete v.basePrice;
+            }
+            if (typeof v.agreedPrice === 'number') {
+              v.agreedMinPrice = v.agreedPrice;
+              v.agreedMaxPrice = v.agreedPrice;
+              delete v.agreedPrice;
+            }
+          });
+      });
   }
 }
 
