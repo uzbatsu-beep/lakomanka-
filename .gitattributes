@@ -1,0 +1,14 @@
+# Единые переводы строк на всех ПК (Windows/macOS/Linux)
+* text=auto eol=lf
+
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.ico  binary
+*.docx binary
+*.woff2 binary

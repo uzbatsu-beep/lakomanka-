@@ -1,0 +1,99 @@
+import Dexie, { type EntityTable } from 'dexie';
+
+/**
+ * Схема данных первой версии (см. docs/Nail_Planner_Start.md, раздел 4).
+ * Суммы — целые рубли. Дата и время — локальные строки без часового пояса:
+ * дата 'YYYY-MM-DD', время 'HH:mm', начало визита 'YYYY-MM-DDTHH:mm'.
+ */
+
+export interface Client {
+  id: string;
+  name: string;
+  phone: string;
+  /** Только цифры телефона — для поиска независимо от пробелов, скобок и дефисов */
+  phoneDigits: string;
+  createdAt: string;
+}
+
+export interface Service {
+  id: string;
+  name: string;
+  price: number;
+  minMinutes: number;
+  maxMinutes: number;
+  archived: boolean;
+}
+
+/** Рабочие часы по дням недели: 0 — понедельник … 6 — воскресенье */
+export interface WorkingDay {
+  weekday: number;
+  isWorking: boolean;
+  start: string;
+  end: string;
+}
+
+export type ClosedKind = 'break' | 'dayoff' | 'vacation';
+
+/** Закрытый интервал или целые даты (перерыв, выходной, отпуск) */
+export interface ClosedPeriod {
+  id: string;
+  kind: ClosedKind;
+  /** 'YYYY-MM-DDTHH:mm' включительно */
+  start: string;
+  /** 'YYYY-MM-DDTHH:mm' не включительно */
+  end: string;
+  note?: string;
+}
+
+/** Снимок услуги на момент записи — правка каталога его не меняет */
+export interface VisitService {
+  serviceId: string;
+  name: string;
+  price: number;
+  minMinutes: number;
+  maxMinutes: number;
+}
+
+export type VisitStatus = 'planned' | 'cancelled';
+export type PriceAdjustment =
+  | { kind: 'none' }
+  | { kind: 'discount'; amount: number }
+  | { kind: 'custom'; total: number };
+
+export interface Visit {
+  id: string;
+  clientId: string;
+  start: string;
+  durationMinutes: number;
+  status: VisitStatus;
+  services: VisitService[];
+  basePrice: number;
+  agreedPrice: number;
+  adjustment: PriceAdjustment;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export class PlannerDb extends Dexie {
+  clients!: EntityTable<Client, 'id'>;
+  services!: EntityTable<Service, 'id'>;
+  workingDays!: EntityTable<WorkingDay, 'weekday'>;
+  closedPeriods!: EntityTable<ClosedPeriod, 'id'>;
+  visits!: EntityTable<Visit, 'id'>;
+
+  constructor(name = 'lakomanka') {
+    super(name);
+    // Меняя схему, добавляйте новую версию: this.version(2).stores({...}).upgrade(...)
+    this.version(1).stores({
+      clients: 'id, name, phoneDigits',
+      services: 'id, name, archived',
+      workingDays: 'weekday',
+      closedPeriods: 'id, start, end',
+      visits: 'id, start, clientId, status',
+    });
+  }
+}
+
+export const db = new PlannerDb();
+
+export const newId = (): string => crypto.randomUUID();

@@ -1,0 +1,76 @@
+:root {
+  --accent: #c2185b;
+  --bg: #fff7f9;
+  --text: #2b1d22;
+  --muted: #7a6a70;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+
+.app {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100dvh;
+}
+
+.app__header h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.app__date {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.placeholder {
+  flex: 1;
+  border: 2px dashed #e7c3d1;
+  border-radius: 12px;
+  padding: 24px;
+  color: var(--muted);
+}
+
+.app__footer {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.update {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--text);
+  color: #fff;
+}
+
+.update button {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+}

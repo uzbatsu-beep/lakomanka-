@@ -1,0 +1,28 @@
+# Зависимости и сборка
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.tsbuildinfo
+
+# Локальные настройки
+.env
+.env.*
+!.env.example
+
+# Логи
+npm-debug.log*
+*.log
+
+# Редакторы и ОС
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Резервные копии данных мастера никогда не попадают в репозиторий
+backups/
+*.lakomanka-backup.json
