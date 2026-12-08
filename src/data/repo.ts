@@ -1,7 +1,24 @@
-import { db as defaultDb, newId, type Client, type PlannerDb, type Service, type Visit, type VisitService } from '../db';
+import {
+  db as defaultDb,
+  newId,
+  type Client,
+  type ClosedKind,
+  type ClosedPeriod,
+  type PlannerDb,
+  type Service,
+  type Visit,
+  type VisitService,
+  type WorkingDay,
+} from '../db';
 import { matchesClient, phoneDigits } from '../lib/phone';
-import { addDays, datePart, toDateTimeKey } from '../lib/time';
-import { findConflict, summarize, validateService, type ServiceDraft } from '../lib/visit';
+import {
+  checkSlot,
+  defaultWorkingDays,
+  isVisitAffected,
+  workingDayFor,
+} from '../lib/schedule';
+import { addDays, combine, datePart, toDateTimeKey } from '../lib/time';
+import { summarize, validateService, type ServiceDraft } from '../lib/visit';
 
 export class ValidationError extends Error {}
 
@@ -57,10 +74,94 @@ export async function searchClients(query: string, limit = 20, db: PlannerDb = d
     .slice(0, limit);
 }
 
+// ---------- Рабочий график и закрытые интервалы ----------
+
+export async function getWorkingDays(db: PlannerDb = defaultDb): Promise<WorkingDay[]> {
+  const stored = await db.workingDays.toArray();
+  const byDay = new Map(stored.map((d) => [d.weekday, d]));
+  return defaultWorkingDays().map((def) => byDay.get(def.weekday) ?? def);
+}
+
+export async function saveWorkingDay(day: WorkingDay, db: PlannerDb = defaultDb): Promise<void> {
+  if (day.isWorking && day.start >= day.end) {
+    throw new ValidationError('Начало рабочего дня должно быть раньше окончания');
+  }
+  await db.workingDays.put(day);
+}
+
+export interface ClosedPeriodDraft {
+  kind: ClosedKind;
+  start: string;
+  end: string;
+  note?: string;
+}
+
+export async function addClosedPeriod(
+  draft: ClosedPeriodDraft,
+  db: PlannerDb = defaultDb,
+): Promise<ClosedPeriod> {
+  if (!draft.start || !draft.end || draft.start >= draft.end) {
+    throw new ValidationError('Начало интервала должно быть раньше окончания');
+  }
+  const period: ClosedPeriod = {
+    id: newId(),
+    kind: draft.kind,
+    start: draft.start,
+    end: draft.end,
+    note: draft.note?.trim() || undefined,
+  };
+  await db.closedPeriods.add(period);
+  return period;
+}
+
+export async function deleteClosedPeriod(id: string, db: PlannerDb = defaultDb): Promise<void> {
+  await db.closedPeriods.delete(id);
+}
+
+export function allClosedPeriods(db: PlannerDb = defaultDb): Promise<ClosedPeriod[]> {
+  return db.closedPeriods.orderBy('start').toArray();
+}
+
+export function closedPeriodsInRange(
+  startDate: string,
+  endDateExclusive: string,
+  db: PlannerDb = defaultDb,
+): Promise<ClosedPeriod[]> {
+  const rangeStart = combine(startDate, '00:00');
+  const rangeEnd = combine(endDateExclusive, '00:00');
+  return db.closedPeriods
+    .where('start')
+    .below(rangeEnd)
+    .filter((c) => c.end > rangeStart)
+    .sortBy('start');
+}
+
+export function closedPeriodsOnDate(date: string, db: PlannerDb = defaultDb): Promise<ClosedPeriod[]> {
+  return closedPeriodsInRange(date, addDays(date, 1), db);
+}
+
+/** Все запланированные визиты с указанной даты, которые перестали попадать в рабочее время */
+export async function findAffectedVisits(fromDate: string, db: PlannerDb = defaultDb): Promise<Visit[]> {
+  const [workingDays, closed, upcoming] = await Promise.all([
+    getWorkingDays(db),
+    db.closedPeriods.where('end').above(combine(fromDate, '00:00')).toArray(),
+    db.visits.where('start').aboveOrEqual(fromDate).filter((v) => v.status === 'planned').sortBy('start'),
+  ]);
+  return upcoming.filter((v) => isVisitAffected(v, workingDayFor(datePart(v.start), workingDays), closed));
+}
+
 // ---------- Визиты ----------
 
+export function visitsInRange(
+  startDate: string,
+  endDateExclusive: string,
+  db: PlannerDb = defaultDb,
+): Promise<Visit[]> {
+  return db.visits.where('start').between(startDate, endDateExclusive).sortBy('start');
+}
+
 export function visitsOnDate(date: string, db: PlannerDb = defaultDb): Promise<Visit[]> {
-  return db.visits.where('start').between(date, addDays(date, 1)).sortBy('start');
+  return visitsInRange(date, addDays(date, 1), db);
 }
 
 export interface NewVisit {
@@ -93,11 +194,25 @@ export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): P
     updatedAt: timestamp,
   };
 
-  await db.transaction('rw', db.visits, db.clients, async () => {
+  await db.transaction('rw', [db.visits, db.clients, db.workingDays, db.closedPeriods], async () => {
     if (!(await db.clients.get(input.clientId))) throw new ValidationError('Клиент не найден');
-    const sameDay = await visitsOnDate(datePart(input.start), db);
-    const conflict = findConflict(input.start, input.durationMinutes, sameDay);
-    if (conflict) throw new ConflictError(conflict);
+    const date = datePart(input.start);
+    const [workingDays, closed, sameDay] = await Promise.all([
+      getWorkingDays(db),
+      closedPeriodsOnDate(date, db),
+      visitsOnDate(date, db),
+    ]);
+    const check = checkSlot(
+      input.start,
+      input.durationMinutes,
+      workingDayFor(date, workingDays),
+      closed,
+      sameDay,
+    );
+    if (!check.ok) {
+      if (check.reason === 'visit' && check.visit) throw new ConflictError(check.visit);
+      throw new ValidationError(check.message);
+    }
     await db.visits.add(visit);
   });
   return visit;

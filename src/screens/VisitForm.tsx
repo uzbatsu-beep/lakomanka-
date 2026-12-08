@@ -2,7 +2,16 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db, type Client } from '../db';
 import { ClientPicker } from '../components/ClientPicker';
-import { ConflictError, ValidationError, activeServices, createVisit } from '../data/repo';
+import {
+  ConflictError,
+  ValidationError,
+  activeServices,
+  closedPeriodsOnDate,
+  createVisit,
+  getWorkingDays,
+  visitsOnDate,
+} from '../data/repo';
+import { availableMinutesFrom, checkSlot, workingDayFor } from '../lib/schedule';
 import { addMinutes, combine, formatDuration, formatMoneyRange, formatRange, timePart } from '../lib/time';
 import { snapshot, summarize, visitEnd } from '../lib/visit';
 
@@ -22,11 +31,25 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const workingDays = useLiveQuery(() => getWorkingDays(), []);
+  const closed = useLiveQuery(() => closedPeriodsOnDate(date), [date]);
+  const sameDayVisits = useLiveQuery(() => visitsOnDate(date), [date]);
+
   const chosen = (services ?? []).filter((s) => selected.includes(s.id)).map(snapshot);
   const { minMinutes, maxMinutes, minBasePrice, maxBasePrice } = summarize(chosen);
   // Правило 2: по умолчанию резервируется верхняя граница
   const duration = maxMinutes;
   const start = combine(date, time);
+
+  const workingDay = workingDays ? workingDayFor(date, workingDays) : undefined;
+  const availMinutes =
+    workingDay && closed && sameDayVisits
+      ? availableMinutesFrom(start, workingDay, closed, sameDayVisits)
+      : undefined;
+  const slotHint =
+    workingDay && closed && sameDayVisits && duration > 0
+      ? checkSlot(start, duration, workingDay, closed, sameDayVisits)
+      : undefined;
 
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -103,11 +126,18 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
             <dd>
               {formatDuration(duration)}, до {timePart(addMinutes(start, duration))}
             </dd>
+            {availMinutes !== undefined && availMinutes > 0 && availMinutes < duration && (
+              <>
+                <dt>Доступно в окне</dt>
+                <dd className="error">{formatDuration(availMinutes)}</dd>
+              </>
+            )}
             <dt>Стоимость</dt>
             <dd className="summary__price">{formatMoneyRange(minBasePrice, maxBasePrice)}</dd>
           </dl>
         )}
 
+        {slotHint && !slotHint.ok && !error && <p className="error">{slotHint.message}</p>}
         {error && <p className="error">{error}</p>}
       </div>
 

@@ -49,6 +49,32 @@ export function today(): string {
   return toDateKey(new Date());
 }
 
+/** День недели: 0 — понедельник … 6 — воскресенье */
+export function weekdayOf(date: string): number {
+  const jsDay = parseDateTime(`${date}T12:00`).getDay();
+  return (jsDay + 6) % 7;
+}
+
+/** 7 дат недели (Пн–Вс), содержащей указанную дату */
+export function weekDatesOf(date: string): string[] {
+  const monday = addDays(date, -weekdayOf(date));
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+}
+
+/** Разница в минутах между двумя моментами 'YYYY-MM-DDTHH:mm' */
+export function diffMinutes(start: string, end: string): number {
+  return Math.round((parseDateTime(end).getTime() - parseDateTime(start).getTime()) / 60_000);
+}
+
+/** «Пн, 9 дек» */
+export function formatDateShort(date: string): string {
+  return parseDateTime(`${date}T12:00`).toLocaleDateString('ru-RU', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
 /** «45 мин», «1 ч», «1 ч 50 мин» */
 export function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);

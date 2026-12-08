@@ -6,8 +6,11 @@ import {
   ValidationError,
   activeServices,
   addClient,
+  addClosedPeriod,
   addService,
   createVisit,
+  findAffectedVisits,
+  saveWorkingDay,
   searchClients,
   visitsOnDate,
 } from './repo';
@@ -73,5 +76,38 @@ describe('repo', () => {
     await expect(createVisit({ ...base, start: '2026-12-09T10:30' }, db)).rejects.toThrow(ConflictError);
     await createVisit({ ...base, start: '2026-12-09T11:00' }, db);
     expect(await visitsOnDate('2026-12-09', db)).toHaveLength(2);
+  });
+
+  it('QA-07: не даёт записать в отпуск и находит затронутые записи при изменении графика', async () => {
+    const service = await addService(
+      { name: 'Маникюр', minPrice: 1500, maxPrice: 1500, minMinutes: 60, maxMinutes: 60 },
+      db,
+    );
+    const client = await addClient('Анна', '', db);
+    await createVisit(
+      { clientId: client.id, start: '2026-12-10T10:00', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+
+    await addClosedPeriod({ kind: 'vacation', start: '2026-12-10T00:00', end: '2026-12-12T00:00' }, db);
+    await expect(
+      createVisit(
+        { clientId: client.id, start: '2026-12-11T10:00', durationMinutes: 60, services: [snapshot(service)] },
+        db,
+      ),
+    ).rejects.toThrow(ValidationError);
+
+    const affected = await findAffectedVisits('2026-12-09', db);
+    expect(affected).toHaveLength(1);
+    expect(affected[0]?.start).toBe('2026-12-10T10:00');
+
+    // Сокращение рабочего дня также помечает визит как затронутый
+    await saveWorkingDay({ weekday: 2, isWorking: true, start: '12:00', end: '18:00' }, db);
+    await createVisit(
+      { clientId: client.id, start: '2026-12-09T12:00', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+    await saveWorkingDay({ weekday: 2, isWorking: false, start: '12:00', end: '18:00' }, db);
+    expect(await findAffectedVisits('2026-12-09', db)).toHaveLength(2);
   });
 });

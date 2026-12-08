@@ -1,19 +1,41 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Visit } from '../db';
-import { activeServices, visitsOnDate } from '../data/repo';
-import { addDays, formatDateLong, formatMoneyRange, timePart, today } from '../lib/time';
+import {
+  activeServices,
+  closedPeriodsOnDate,
+  getWorkingDays,
+  visitsOnDate,
+} from '../data/repo';
+import {
+  CLOSED_KIND_LABELS,
+  WEEKDAY_SHORT,
+  buildDayTimeline,
+  fullDayClosure,
+  workingDayFor,
+} from '../lib/schedule';
+import {
+  addDays,
+  formatDateLong,
+  formatDuration,
+  formatMoneyRange,
+  timePart,
+  today,
+  weekDatesOf,
+} from '../lib/time';
 import { visitEnd } from '../lib/visit';
 
 interface Props {
   date: string;
   onDateChange: (date: string) => void;
-  onNewVisit: (time?: string) => void;
+  onNewVisit: (date: string, time?: string) => void;
   onOpenVisit: (visit: Visit) => void;
   onGoToServices: () => void;
 }
 
 export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToServices }: Props) {
   const visits = useLiveQuery(() => visitsOnDate(date), [date]);
+  const workingDays = useLiveQuery(() => getWorkingDays(), []);
+  const closed = useLiveQuery(() => closedPeriodsOnDate(date), [date]);
   const clients = useLiveQuery(async () => {
     const ids = [...new Set((visits ?? []).map((v) => v.clientId))];
     const list = await db.clients.bulkGet(ids);
@@ -21,13 +43,22 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
   }, [visits]);
   const hasServices = useLiveQuery(async () => (await activeServices()).length > 0, []);
 
-  const planned = (visits ?? []).filter((v) => v.status === 'planned');
   const isToday = date === today();
+  const week = weekDatesOf(date);
+  const workingDay = workingDays ? workingDayFor(date, workingDays) : undefined;
+  const closure = workingDay && closed ? fullDayClosure(date, workingDay, closed) : undefined;
+  const timeline =
+    workingDay && closed && visits ? buildDayTimeline(date, workingDay, closed, visits) : undefined;
 
   return (
     <section className="screen">
       <header className="day-header">
-        <button type="button" className="icon-btn" aria-label="Предыдущий день" onClick={() => onDateChange(addDays(date, -1))}>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Предыдущий день"
+          onClick={() => onDateChange(addDays(date, -1))}
+        >
           ‹
         </button>
         <div className="day-header__title">
@@ -42,10 +73,31 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
             />
           </label>
         </div>
-        <button type="button" className="icon-btn" aria-label="Следующий день" onClick={() => onDateChange(addDays(date, 1))}>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Следующий день"
+          onClick={() => onDateChange(addDays(date, 1))}
+        >
           ›
         </button>
       </header>
+
+      <div className="week-strip" role="tablist" aria-label="Дни недели">
+        {week.map((d, i) => (
+          <button
+            key={d}
+            type="button"
+            role="tab"
+            aria-selected={d === date}
+            className={d === today() ? 'week-strip__day week-strip__day--today' : 'week-strip__day'}
+            onClick={() => onDateChange(d)}
+          >
+            <small>{WEEKDAY_SHORT[i]}</small>
+            <span>{Number(d.slice(8, 10))}</span>
+          </button>
+        ))}
+      </div>
 
       {!isToday && (
         <button type="button" className="link-btn" onClick={() => onDateChange(today())}>
@@ -62,31 +114,92 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
         </div>
       )}
 
-      {visits === undefined ? null : planned.length === 0 ? (
-        <p className="empty">Записей нет</p>
+      {closure && (
+        <div className="notice notice--muted">
+          <strong>{CLOSED_KIND_LABELS[closure.kind]}</strong>
+          {closure.note ? ` — ${closure.note}` : ' — день закрыт для записи'}
+        </div>
+      )}
+
+      {!closure && workingDay && !workingDay.isWorking && (
+        <div className="notice notice--muted">Выходной день по графику</div>
+      )}
+
+      {timeline === undefined ? null : timeline.length === 0 ? (
+        <p className="empty">Свободных окон и записей нет</p>
       ) : (
         <ul className="visit-list">
-          {planned.map((v) => (
-            <li key={v.id}>
-              <button type="button" className="visit-card" onClick={() => onOpenVisit(v)}>
-                <span className="visit-card__time">
-                  {timePart(v.start)}
-                  <small>{timePart(visitEnd(v))}</small>
-                </span>
-                <span className="visit-card__body">
-                  <strong>{clients?.get(v.clientId)?.name ?? '…'}</strong>
-                  <span>{v.services.map((s) => s.name).join(' + ')}</span>
-                </span>
-                <span className="visit-card__price">
-                  {formatMoneyRange(v.agreedMinPrice, v.agreedMaxPrice)}
-                </span>
-              </button>
-            </li>
-          ))}
+          {timeline.map((block) => {
+            if (block.kind === 'visit') {
+              const v = block.visit;
+              return (
+                <li key={v.id}>
+                  <button
+                    type="button"
+                    className={block.conflict ? 'visit-card visit-card--conflict' : 'visit-card'}
+                    onClick={() => onOpenVisit(v)}
+                  >
+                    <span className="visit-card__time">
+                      {timePart(v.start)}
+                      <small>{timePart(visitEnd(v))}</small>
+                    </span>
+                    <span className="visit-card__body">
+                      <strong>{clients?.get(v.clientId)?.name ?? '…'}</strong>
+                      <span>{v.services.map((s) => s.name).join(' + ')}</span>
+                      {block.conflict && <em className="badge-warn">Затронута графиком — нужен перенос</em>}
+                    </span>
+                    <span className="visit-card__price">
+                      {formatMoneyRange(v.agreedMinPrice, v.agreedMaxPrice)}
+                    </span>
+                  </button>
+                </li>
+              );
+            }
+
+            if (block.kind === 'closed') {
+              return (
+                <li key={`c-${block.period.id}-${block.start}`} className="slot-closed">
+                  <span className="visit-card__time">
+                    {timePart(block.start)}
+                    <small>{timePart(block.end)}</small>
+                  </span>
+                  <span className="grow">
+                    <strong>{CLOSED_KIND_LABELS[block.period.kind]}</strong>
+                    {block.period.note && <small> · {block.period.note}</small>}
+                  </span>
+                </li>
+              );
+            }
+
+            return (
+              <li key={`f-${block.start}`}>
+                <button
+                  type="button"
+                  className="slot-free"
+                  disabled={!hasServices}
+                  onClick={() => onNewVisit(date, timePart(block.start))}
+                >
+                  <span className="visit-card__time">
+                    {timePart(block.start)}
+                    <small>{timePart(block.end)}</small>
+                  </span>
+                  <span className="grow">
+                    Свободно · {formatDuration(block.minutes)}
+                  </span>
+                  <span className="slot-free__cta">+ Записать</span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
 
-      <button type="button" className="fab" onClick={() => onNewVisit()} disabled={!hasServices}>
+      <button
+        type="button"
+        className="fab"
+        onClick={() => onNewVisit(date)}
+        disabled={!hasServices}
+      >
         + Запись
       </button>
     </section>

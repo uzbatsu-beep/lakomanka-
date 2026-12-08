@@ -505,3 +505,207 @@ legend {
   background: var(--accent);
   color: #fff;
 }
+
+/* ---------- Переключатели, лента дня, неделя и график ---------- */
+
+.segmented {
+  display: flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  gap: 4px;
+}
+
+.segmented--top {
+  margin-bottom: 12px;
+}
+
+.segmented button {
+  flex: 1;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.segmented button[aria-selected='true'],
+.segmented button[aria-checked='true'] {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.week-strip__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+}
+
+.week-strip__day small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.week-strip__day--today {
+  border-color: var(--accent);
+}
+
+.week-strip__day[aria-selected='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.week-strip__day[aria-selected='true'] small {
+  color: #ffd6e6;
+}
+
+.notice--muted {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.notice--warn {
+  background: #fff3e0;
+  border: 1px solid #ffb74d;
+  color: #5d3600;
+}
+
+.slot-free {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  text-align: left;
+}
+
+.slot-free__cta {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.slot-closed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: #f5ebef;
+  color: var(--muted);
+}
+
+.visit-card--conflict {
+  border-left-color: #e65100;
+  background: #fff8f0;
+}
+
+.badge-warn {
+  font-style: normal;
+  font-size: 0.8rem;
+  color: #b44300;
+}
+
+.week-list,
+.workdays-list,
+.affected-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.week-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.week-card--today {
+  border-color: var(--accent);
+}
+
+.week-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pill {
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.workday-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.workday-row:last-child {
+  border-bottom: 0;
+}
+
+.workday-row__toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.workday-row__times {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workday-row__times input {
+  width: auto;
+  min-height: 36px;
+  padding: 4px 8px;
+}
