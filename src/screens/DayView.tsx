@@ -49,6 +49,7 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
   const closure = workingDay && closed ? fullDayClosure(date, workingDay, closed) : undefined;
   const timeline =
     workingDay && closed && visits ? buildDayTimeline(date, workingDay, closed, visits) : undefined;
+  const cancelled = (visits ?? []).filter((v) => v.status === 'cancelled');
 
   return (
     <section className="screen">
@@ -192,6 +193,33 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
             );
           })}
         </ul>
+      )}
+
+      {cancelled.length > 0 && (
+        <section className="cancelled-section">
+          <h3 className="hint">Отменённые ({cancelled.length})</h3>
+          <ul className="visit-list">
+            {cancelled.map((v) => (
+              <li key={v.id}>
+                <button
+                  type="button"
+                  className="visit-card visit-card--cancelled"
+                  onClick={() => onOpenVisit(v)}
+                >
+                  <span className="visit-card__time">
+                    {timePart(v.start)}
+                    <small>{timePart(visitEnd(v))}</small>
+                  </span>
+                  <span className="visit-card__body">
+                    <strong>{clients?.get(v.clientId)?.name ?? '…'}</strong>
+                    <span>{v.services.map((s) => s.name).join(' + ')}</span>
+                  </span>
+                  <span className="hint">Отменена</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <button

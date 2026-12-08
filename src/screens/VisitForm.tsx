@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
-import { db, type Client, type PriceAdjustment } from '../db';
+import { useEffect, useMemo, useState } from 'react';
+import { db, type Client, type PriceAdjustment, type Visit, type VisitService } from '../db';
 import { ClientPicker } from '../components/ClientPicker';
 import {
   ConflictError,
@@ -9,12 +9,14 @@ import {
   closedPeriodsOnDate,
   createVisit,
   getWorkingDays,
+  updateVisit,
   visitsOnDate,
 } from '../data/repo';
 import { availableMinutesFrom, checkSlot, workingDayFor } from '../lib/schedule';
 import {
   addMinutes,
   combine,
+  datePart,
   formatDuration,
   formatMoney,
   formatMoneyRange,
@@ -26,36 +28,76 @@ import { applyPriceAdjustment, snapshot, summarize, visitEnd } from '../lib/visi
 interface Props {
   initialDate: string;
   initialTime?: string;
+  initialClient?: Client;
+  editingVisit?: Visit;
   onClose: () => void;
   onSaved: (date: string) => void;
 }
 
 const toInt = (s: string) => (s.trim() === '' ? 0 : Number(s));
 
-export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props) {
-  const services = useLiveQuery(() => activeServices(), []);
-  const [date, setDate] = useState(initialDate);
-  const [time, setTime] = useState(initialTime ?? '10:00');
-  const [client, setClient] = useState<Client | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [durationInput, setDurationInput] = useState('');
-  const [adjKind, setAdjKind] = useState<PriceAdjustment['kind']>('none');
-  const [discountInput, setDiscountInput] = useState('');
-  const [customPriceInput, setCustomPriceInput] = useState('');
+export function VisitForm({
+  initialDate,
+  initialTime,
+  initialClient,
+  editingVisit,
+  onClose,
+  onSaved,
+}: Props) {
+  const catalog = useLiveQuery(() => activeServices(), []);
+  const [date, setDate] = useState(editingVisit ? datePart(editingVisit.start) : initialDate);
+  const [time, setTime] = useState(editingVisit ? timePart(editingVisit.start) : (initialTime ?? '10:00'));
+  const [client, setClient] = useState<Client | null>(initialClient ?? null);
+  const [selected, setSelected] = useState<string[]>(
+    editingVisit ? editingVisit.services.map((s) => s.serviceId) : [],
+  );
+  const [durationInput, setDurationInput] = useState(
+    editingVisit ? String(editingVisit.durationMinutes) : '',
+  );
+  const [adjKind, setAdjKind] = useState<PriceAdjustment['kind']>(
+    editingVisit ? editingVisit.adjustment.kind : 'none',
+  );
+  const [discountInput, setDiscountInput] = useState(
+    editingVisit?.adjustment.kind === 'discount' ? String(editingVisit.adjustment.amount) : '',
+  );
+  const [customPriceInput, setCustomPriceInput] = useState(
+    editingVisit?.adjustment.kind === 'custom' ? String(editingVisit.adjustment.total) : '',
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Если редактируем визит и клиент не передан напрямую — подгружаем из БД
+  useEffect(() => {
+    if (!editingVisit || client) return;
+    void db.clients.get(editingVisit.clientId).then((c) => c && setClient(c));
+  }, [editingVisit, client]);
 
   const workingDays = useLiveQuery(() => getWorkingDays(), []);
   const closed = useLiveQuery(() => closedPeriodsOnDate(date), [date]);
   const sameDayVisits = useLiveQuery(() => visitsOnDate(date), [date]);
 
-  const chosen = (services ?? []).filter((s) => selected.includes(s.id)).map(snapshot);
-  const { minMinutes, maxMinutes, minBasePrice, maxBasePrice } = summarize(chosen);
+  // Собираем список доступных услуг: активный каталог + снимки из редактируемого визита (если что-то в архиве)
+  const existingMap = useMemo(
+    () => new Map((editingVisit?.services ?? []).map((s) => [s.serviceId, s])),
+    [editingVisit],
+  );
 
-  // Правило 2: при изменении состава услуг по умолчанию резервируется верхняя граница
-  useEffect(() => {
-    setDurationInput(maxMinutes > 0 ? String(maxMinutes) : '');
-  }, [maxMinutes]);
+  const serviceOptions: VisitService[] = useMemo(() => {
+    const list: VisitService[] = [];
+    const seen = new Set<string>();
+    for (const s of catalog ?? []) {
+      const preserved = existingMap.get(s.id);
+      list.push(preserved ?? snapshot(s));
+      seen.add(s.id);
+    }
+    for (const s of editingVisit?.services ?? []) {
+      if (!seen.has(s.serviceId)) list.push(s);
+    }
+    return list;
+  }, [catalog, editingVisit, existingMap]);
+
+  const chosen = serviceOptions.filter((s) => selected.includes(s.serviceId));
+  const { minMinutes, maxMinutes, minBasePrice, maxBasePrice } = summarize(chosen);
 
   const parsedDuration = durationInput.trim() === '' ? NaN : Number(durationInput);
   const duration = Number.isInteger(parsedDuration) && parsedDuration > 0 ? parsedDuration : 0;
@@ -73,15 +115,24 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
   const workingDay = workingDays ? workingDayFor(date, workingDays) : undefined;
   const availMinutes =
     workingDay && closed && sameDayVisits
-      ? availableMinutesFrom(start, workingDay, closed, sameDayVisits)
+      ? availableMinutesFrom(start, workingDay, closed, sameDayVisits, editingVisit?.id)
       : undefined;
   const slotHint =
     workingDay && closed && sameDayVisits && duration > 0
-      ? checkSlot(start, duration, workingDay, closed, sameDayVisits)
+      ? checkSlot(start, duration, workingDay, closed, sameDayVisits, editingVisit?.id)
       : undefined;
 
-  const toggle = (id: string) =>
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggle = (serviceId: string) => {
+    const nextSelected = selected.includes(serviceId)
+      ? selected.filter((x) => x !== serviceId)
+      : [...selected, serviceId];
+    setSelected(nextSelected);
+    // Правило 2: при изменении состава услуг по умолчанию резервируется верхняя граница
+    const nextChosen = serviceOptions.filter((s) => nextSelected.includes(s.serviceId));
+    const nextSummary = summarize(nextChosen);
+    setDurationInput(nextSummary.maxMinutes > 0 ? String(nextSummary.maxMinutes) : '');
+    setError(null);
+  };
 
   const save = async () => {
     if (!client) return setError('Выберите или добавьте клиента');
@@ -90,13 +141,18 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
     setSaving(true);
     setError(null);
     try {
-      await createVisit({
+      const payload = {
         clientId: client.id,
         start,
         durationMinutes: duration,
         services: chosen,
         adjustment,
-      });
+      };
+      if (editingVisit) {
+        await updateVisit(editingVisit.id, payload);
+      } else {
+        await createVisit(payload);
+      }
       onSaved(date);
     } catch (e) {
       if (e instanceof ConflictError) {
@@ -121,7 +177,7 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
         <button type="button" className="link-btn" onClick={onClose}>
           Отмена
         </button>
-        <h2 id="visit-form-title">Новая запись</h2>
+        <h2 id="visit-form-title">{editingVisit ? 'Изменить запись' : 'Новая запись'}</h2>
         <span />
       </header>
 
@@ -129,11 +185,30 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
         <div className="row">
           <label className="grow">
             Дата
-            <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => {
+                if (e.target.value) {
+                  setDate(e.target.value);
+                  setError(null);
+                }
+              }}
+            />
           </label>
           <label className="grow">
             Начало
-            <input type="time" step={300} value={time} onChange={(e) => e.target.value && setTime(e.target.value)} />
+            <input
+              type="time"
+              step={300}
+              value={time}
+              onChange={(e) => {
+                if (e.target.value) {
+                  setTime(e.target.value);
+                  setError(null);
+                }
+              }}
+            />
           </label>
         </div>
 
@@ -145,10 +220,14 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
         <fieldset>
           <legend>Услуги</legend>
           <ul className="service-options">
-            {(services ?? []).map((s) => (
-              <li key={s.id}>
+            {serviceOptions.map((s) => (
+              <li key={s.serviceId}>
                 <label className="check">
-                  <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} />
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(s.serviceId)}
+                    onChange={() => toggle(s.serviceId)}
+                  />
                   <span className="grow">{s.name}</span>
                   <small>{formatRange(s.minMinutes, s.maxMinutes)}</small>
                   <span>{formatMoneyRange(s.minPrice, s.maxPrice)}</span>
@@ -332,7 +411,7 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
 
       <footer className="sheet__footer">
         <button type="button" className="btn btn--primary btn--wide" onClick={save} disabled={!canSave}>
-          Сохранить запись
+          {editingVisit ? 'Сохранить изменения' : 'Сохранить запись'}
         </button>
       </footer>
     </div>

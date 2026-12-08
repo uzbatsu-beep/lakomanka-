@@ -192,3 +192,67 @@ describe('DEV-03 в интерфейсе', () => {
     expect(updatedCard.textContent).toMatch(/1\s600 ₽/);
   });
 });
+
+describe('DEV-04 в интерфейсе', () => {
+  it('QA-06 и QA-08: перенос с добавлением услуги, повторная запись и отмена с сохранением статуса', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await addService(user, 'Маникюр', '1500', '', '60', '');
+    await addService(user, 'Снятие', '500', '', '20', '');
+
+    // Создаём визит на 10:00 (Маникюр)
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    const fab = screen.getByRole<HTMLButtonElement>('button', { name: '+ Запись' });
+    await vi.waitFor(() => expect(fab.disabled).toBe(false));
+    await user.click(fab);
+
+    const form = screen.getByRole('dialog', { name: 'Новая запись' });
+    await user.type(within(form).getByLabelText('Поиск клиента'), 'Елена');
+    await user.click(within(form).getByRole('button', { name: '+ Новый клиент' }));
+    await user.click(within(form).getByRole('button', { name: 'Добавить клиента' }));
+    await user.click(await within(form).findByRole('checkbox', { name: /Маникюр/ }));
+    await user.click(within(form).getByRole('button', { name: 'Сохранить запись' }));
+
+    // QA-08: открываем визит, переносим на 14:00 и добавляем Снятие
+    await user.click(await screen.findByRole('button', { name: /Елена/ }));
+    await user.click(screen.getByRole('button', { name: 'Перенести или изменить' }));
+
+    const editForm = screen.getByRole('dialog', { name: 'Изменить запись' });
+    fireEvent.change(within(editForm).getByLabelText('Начало'), { target: { value: '14:00' } });
+    await user.click(await within(editForm).findByRole('checkbox', { name: /Снятие/ }));
+    expect(within(editForm).getByText('1 ч 20 мин, до 15:20')).toBeTruthy();
+    expect(within(editForm).getByText(/^2\s000 ₽$/)).toBeTruthy();
+    await user.click(within(editForm).getByRole('button', { name: 'Сохранить изменения' }));
+
+    // Переоткрываем приложение: прежнее время освободилось (окно 09:00–14:00 = 5 ч), визит на 14:00–15:20
+    await screen.findByText('Свободно · 5 ч');
+    first.unmount();
+
+    render(<App />);
+    const movedCard = await screen.findByRole('button', { name: /Елена/ });
+    expect(movedCard.textContent).toContain('14:00');
+    expect(movedCard.textContent).toContain('15:20');
+    expect(movedCard.textContent).toMatch(/Маникюр \+ Снятие|Снятие \+ Маникюр/);
+
+    // QA-06: «Записать снова» создаёт отдельный визит через 3 недели, затем отменяем его
+    await user.click(movedCard);
+    await user.click(await screen.findByRole('button', { name: 'Записать снова' }));
+
+    const repeatForm = screen.getByRole('dialog', { name: 'Новая запись' });
+    expect(within(repeatForm).getByText('Елена')).toBeTruthy();
+    await user.click(await within(repeatForm).findByRole('checkbox', { name: /Маникюр/ }));
+    await user.click(within(repeatForm).getByRole('button', { name: 'Сохранить запись' }));
+
+    // Переключились на дату через 3 недели (новый визит на 14:00–15:00 за 1 500 ₽)
+    await screen.findByText('Вернуться к сегодняшнему дню');
+    const nextVisitCard = await screen.findByRole('button', { name: /Елена.*1\s500 ₽/ });
+    await user.click(nextVisitCard);
+    await user.click(await screen.findByRole('button', { name: 'Отменить запись' }));
+    await user.click(screen.getByRole('button', { name: 'Подтвердить отмену' }));
+
+    await screen.findByText('Отменённые (1)');
+    expect(screen.getByText('Отменена')).toBeTruthy();
+  });
+});

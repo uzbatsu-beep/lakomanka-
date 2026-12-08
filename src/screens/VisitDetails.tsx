@@ -1,5 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type Visit } from '../db';
+import { useState } from 'react';
+import { db, type Client, type Visit } from '../db';
+import { cancelVisit } from '../data/repo';
 import {
   datePart,
   formatDateLong,
@@ -14,11 +16,19 @@ import { visitEnd } from '../lib/visit';
 interface Props {
   visit: Visit;
   onClose: () => void;
+  onEdit: (visit: Visit, client?: Client) => void;
+  onRepeat: (visit: Visit, client: Client) => void;
+  onCancelled: () => void;
 }
 
-/** Просмотр записи. Перенос, отмена и «Записать снова» появятся в DEV-04 */
-export function VisitDetails({ visit, onClose }: Props) {
+export function VisitDetails({ visit, onClose, onEdit, onRepeat, onCancelled }: Props) {
   const client = useLiveQuery(() => db.clients.get(visit.clientId), [visit.clientId]);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const handleCancel = async () => {
+    await cancelVisit(visit.id);
+    onCancelled();
+  };
 
   return (
     <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="visit-details-title">
@@ -31,6 +41,8 @@ export function VisitDetails({ visit, onClose }: Props) {
       </header>
 
       <div className="sheet__body">
+        {visit.status === 'cancelled' && <div className="notice notice--muted">Запись отменена</div>}
+
         <p className="big">
           {timePart(visit.start)}–{timePart(visitEnd(visit))}
           <small>{formatDateLong(datePart(visit.start))}</small>
@@ -79,6 +91,51 @@ export function VisitDetails({ visit, onClose }: Props) {
           <dt>Стоимость</dt>
           <dd className="summary__price">{formatMoneyRange(visit.agreedMinPrice, visit.agreedMaxPrice)}</dd>
         </dl>
+
+        <div className="actions-col">
+          {visit.status === 'planned' && (
+            <button
+              type="button"
+              className="btn btn--primary btn--wide"
+              onClick={() => onEdit(visit, client)}
+            >
+              Перенести или изменить
+            </button>
+          )}
+
+          {client && (
+            <button
+              type="button"
+              className="btn btn--wide"
+              onClick={() => onRepeat(visit, client)}
+            >
+              Записать снова
+            </button>
+          )}
+
+          {visit.status === 'planned' &&
+            (!confirmCancel ? (
+              <button
+                type="button"
+                className="btn btn--danger btn--wide"
+                onClick={() => setConfirmCancel(true)}
+              >
+                Отменить запись
+              </button>
+            ) : (
+              <div className="notice notice--warn">
+                <p style={{ margin: '0 0 8px' }}>Отменить запись? Время в расписании освободится.</p>
+                <div className="row">
+                  <button type="button" className="btn btn--danger grow" onClick={() => void handleCancel()}>
+                    Подтвердить отмену
+                  </button>
+                  <button type="button" className="btn grow" onClick={() => setConfirmCancel(false)}>
+                    Оставить
+                  </button>
+                </div>
+              </div>
+            ))}
+        </div>
       </div>
     </div>
   );

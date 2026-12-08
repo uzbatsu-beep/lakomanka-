@@ -238,3 +238,71 @@ export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): P
   });
   return visit;
 }
+
+/** Правило 4: перенос/правка визита. Проверка исключает исходный визит; при ошибке исходный не меняется */
+export async function updateVisit(
+  id: string,
+  input: NewVisit,
+  db: PlannerDb = defaultDb,
+): Promise<Visit> {
+  if (input.services.length === 0) throw new ValidationError('Выберите хотя бы одну услугу');
+  if (!Number.isInteger(input.durationMinutes) || input.durationMinutes <= 0)
+    throw new ValidationError('Длительность должна быть больше 0');
+
+  const { minBasePrice, maxBasePrice } = summarize(input.services);
+  const adjustment: PriceAdjustment = input.adjustment ?? { kind: 'none' };
+  const priced = applyPriceAdjustment(minBasePrice, maxBasePrice, adjustment);
+  if (priced.error) throw new ValidationError(priced.error);
+
+  let updated!: Visit;
+  await db.transaction('rw', [db.visits, db.clients, db.workingDays, db.closedPeriods], async () => {
+    const existing = await db.visits.get(id);
+    if (!existing) throw new ValidationError('Запись не найдена');
+    if (existing.status === 'cancelled') throw new ValidationError('Отменённую запись нельзя изменить');
+    if (!(await db.clients.get(input.clientId))) throw new ValidationError('Клиент не найден');
+
+    const date = datePart(input.start);
+    const [workingDays, closed, sameDay] = await Promise.all([
+      getWorkingDays(db),
+      closedPeriodsOnDate(date, db),
+      visitsOnDate(date, db),
+    ]);
+    const check = checkSlot(
+      input.start,
+      input.durationMinutes,
+      workingDayFor(date, workingDays),
+      closed,
+      sameDay,
+      id,
+    );
+    if (!check.ok) {
+      if (check.reason === 'visit' && check.visit) throw new ConflictError(check.visit);
+      throw new ValidationError(check.message);
+    }
+
+    updated = {
+      ...existing,
+      clientId: input.clientId,
+      start: input.start,
+      durationMinutes: input.durationMinutes,
+      services: input.services,
+      minBasePrice,
+      maxBasePrice,
+      agreedMinPrice: priced.agreedMinPrice,
+      agreedMaxPrice: priced.agreedMaxPrice,
+      adjustment,
+      updatedAt: now(),
+    };
+    await db.visits.put(updated);
+  });
+  return updated;
+}
+
+/** Отмена записи: время освобождается, запись сохраняет статус 'cancelled' */
+export async function cancelVisit(id: string, db: PlannerDb = defaultDb): Promise<Visit> {
+  const existing = await db.visits.get(id);
+  if (!existing) throw new ValidationError('Запись не найдена');
+  const updated: Visit = { ...existing, status: 'cancelled', updatedAt: now() };
+  await db.visits.put(updated);
+  return updated;
+}

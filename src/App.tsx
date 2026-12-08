@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import type { Visit } from './db';
-import { today } from './lib/time';
+import type { Client, Visit } from './db';
+import { addDays, datePart, timePart, today } from './lib/time';
 import { DayView } from './screens/DayView';
 import { ScheduleView } from './screens/ScheduleView';
 import { ServicesView } from './screens/ServicesView';
@@ -11,7 +11,11 @@ import { WeekView } from './screens/WeekView';
 
 type Tab = 'calendar' | 'schedule' | 'services';
 type CalendarMode = 'day' | 'week';
-type Overlay = { kind: 'newVisit'; date: string; time?: string } | { kind: 'visit'; visit: Visit } | null;
+type Overlay =
+  | { kind: 'newVisit'; date: string; time?: string; client?: Client }
+  | { kind: 'editVisit'; visit: Visit; client?: Client }
+  | { kind: 'visit'; visit: Visit }
+  | null;
 
 export function App() {
   const [tab, setTab] = useState<Tab>('calendar');
@@ -90,6 +94,7 @@ export function App() {
         <VisitForm
           initialDate={overlay.date}
           initialTime={overlay.time}
+          initialClient={overlay.client}
           onClose={() => setOverlay(null)}
           onSaved={(visitDate) => {
             setDate(visitDate);
@@ -99,7 +104,36 @@ export function App() {
           }}
         />
       )}
-      {overlay?.kind === 'visit' && <VisitDetails visit={overlay.visit} onClose={() => setOverlay(null)} />}
+      {overlay?.kind === 'editVisit' && (
+        <VisitForm
+          initialDate={datePart(overlay.visit.start)}
+          initialClient={overlay.client}
+          editingVisit={overlay.visit}
+          onClose={() => setOverlay(null)}
+          onSaved={(visitDate) => {
+            setDate(visitDate);
+            setCalendarMode('day');
+            setTab('calendar');
+            setOverlay(null);
+          }}
+        />
+      )}
+      {overlay?.kind === 'visit' && (
+        <VisitDetails
+          visit={overlay.visit}
+          onClose={() => setOverlay(null)}
+          onEdit={(visit, client) => setOverlay({ kind: 'editVisit', visit, client })}
+          onRepeat={(visit, client) =>
+            setOverlay({
+              kind: 'newVisit',
+              date: addDays(datePart(visit.start), 21),
+              time: timePart(visit.start),
+              client,
+            })
+          }
+          onCancelled={() => setOverlay(null)}
+        />
+      )}
 
       {needRefresh && (
         <div className="update" role="status">

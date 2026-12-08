@@ -8,11 +8,13 @@ import {
   addClient,
   addClosedPeriod,
   addService,
+  cancelVisit,
   createVisit,
   findAffectedVisits,
   saveWorkingDay,
   searchClients,
   updateService,
+  updateVisit,
   visitsOnDate,
 } from './repo';
 
@@ -137,5 +139,50 @@ describe('repo', () => {
       agreedMaxPrice: 1600,
       adjustment: { kind: 'custom', total: 1600 },
     });
+  });
+
+  it('QA-05 и QA-06: перенос на занятое время оставляет исходный визит; отмена освобождает окно и сохраняет статус', async () => {
+    const service = await addService(
+      { name: 'Маникюр', minPrice: 1500, maxPrice: 1500, minMinutes: 60, maxMinutes: 60 },
+      db,
+    );
+    const client = await addClient('Анна', '', db);
+    const v1 = await createVisit(
+      { clientId: client.id, start: '2026-12-09T10:00', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+    await createVisit(
+      { clientId: client.id, start: '2026-12-09T12:00', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+
+    // Попытка перенести v1 на занятое время 12:00 → ошибка, v1 на месте
+    await expect(
+      updateVisit(
+        v1.id,
+        { clientId: client.id, start: '2026-12-09T12:00', durationMinutes: 60, services: v1.services },
+        db,
+      ),
+    ).rejects.toThrow(ConflictError);
+    expect((await db.visits.get(v1.id))?.start).toBe('2026-12-09T10:00');
+
+    // Перенос на свободное время 10:30 (перекрывается со старым 10:00–11:00, но это тот же визит)
+    await updateVisit(
+      v1.id,
+      { clientId: client.id, start: '2026-12-09T10:30', durationMinutes: 60, services: v1.services },
+      db,
+    );
+    expect((await db.visits.get(v1.id))?.start).toBe('2026-12-09T10:30');
+
+    // Отмена v1 освобождает 10:30 и сохраняет статус 'cancelled'
+    const cancelled = await cancelVisit(v1.id, db);
+    expect(cancelled.status).toBe('cancelled');
+    await createVisit(
+      { clientId: client.id, start: '2026-12-09T10:30', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+    const all = await visitsOnDate('2026-12-09', db);
+    expect(all.filter((v) => v.status === 'cancelled')).toHaveLength(1);
+    expect(all.filter((v) => v.status === 'planned')).toHaveLength(2);
   });
 });
