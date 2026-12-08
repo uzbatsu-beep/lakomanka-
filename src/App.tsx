@@ -1,39 +1,62 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { requestPersistentStorage } from './lib/storage';
+import type { Visit } from './db';
+import { today } from './lib/time';
+import { DayView } from './screens/DayView';
+import { ServicesView } from './screens/ServicesView';
+import { VisitDetails } from './screens/VisitDetails';
+import { VisitForm } from './screens/VisitForm';
+
+type Tab = 'calendar' | 'services';
+type Overlay = { kind: 'newVisit'; date: string; time?: string } | { kind: 'visit'; visit: Visit } | null;
 
 export function App() {
-  const [persistent, setPersistent] = useState<boolean | null>(null);
+  const [tab, setTab] = useState<Tab>('calendar');
+  const [date, setDate] = useState(today());
+  const [overlay, setOverlay] = useState<Overlay>(null);
   const {
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW();
 
-  useEffect(() => {
-    requestPersistentStorage().then(setPersistent);
-  }, []);
-
-  const today = new Date().toLocaleDateString('ru-RU', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-
   return (
-    <main className="app">
-      <header className="app__header">
-        <h1>Сегодня</h1>
-        <p className="app__date">{today}</p>
-      </header>
+    <div className="app">
+      <main className="app__main">
+        {tab === 'calendar' ? (
+          <DayView
+            date={date}
+            onDateChange={setDate}
+            onNewVisit={(time) => setOverlay({ kind: 'newVisit', date, time })}
+            onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
+            onGoToServices={() => setTab('services')}
+          />
+        ) : (
+          <ServicesView />
+        )}
+      </main>
 
-      <section className="placeholder">
-        <p>Здесь появится календарь дня (DEV-01).</p>
-      </section>
+      <nav className="tabs">
+        <button type="button" aria-current={tab === 'calendar'} onClick={() => setTab('calendar')}>
+          Календарь
+        </button>
+        <button type="button" aria-current={tab === 'services'} onClick={() => setTab('services')}>
+          Услуги
+        </button>
+      </nav>
 
-      <footer className="app__footer">
-        Хранилище:{' '}
-        {persistent === null ? '…' : persistent ? 'постоянное' : 'может быть очищено браузером'}
-      </footer>
+      {overlay?.kind === 'newVisit' && (
+        <VisitForm
+          initialDate={overlay.date}
+          initialTime={overlay.time}
+          onClose={() => setOverlay(null)}
+          onSaved={(visitDate) => {
+            setDate(visitDate);
+            setTab('calendar');
+            setOverlay(null);
+          }}
+        />
+      )}
+      {overlay?.kind === 'visit' && <VisitDetails visit={overlay.visit} onClose={() => setOverlay(null)} />}
 
       {needRefresh && (
         <div className="update" role="status">
@@ -43,6 +66,6 @@ export function App() {
           </button>
         </div>
       )}
-    </main>
+    </div>
   );
 }
