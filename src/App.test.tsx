@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -122,5 +122,73 @@ describe('DEV-02 в интерфейсе', () => {
     await screen.findByRole('button', { name: '09:00–10:00' });
     expect(screen.getByRole('button', { name: '11:00–13:00' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '14:00–18:00' })).toBeTruthy();
+  });
+});
+
+describe('DEV-03 в интерфейсе', () => {
+  it('QA-02 и QA-04: выбор длительности в окне 90 мин, скидка, индивидуальная цена и неизменность после правки каталога', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Добавляем услуги 500 ₽ (15–20 мин) и 1 500 ₽ (60–90 мин)
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await addService(user, 'Снятие', '500', '', '15', '20');
+    await addService(user, 'Маникюр', '1500', '', '60', '90');
+
+    // Ставим перерыв с 11:30 до 12:00, чтобы окно с 10:00 было ровно 90 мин
+    await user.click(screen.getByRole('button', { name: 'График' }));
+    fireEvent.change(screen.getByLabelText('С'), { target: { value: '11:30' } });
+    fireEvent.change(screen.getByLabelText('До'), { target: { value: '12:00' } });
+    await user.click(screen.getByRole('button', { name: 'Добавить' }));
+    await screen.findByText(/11:30–12:00/);
+
+    // Открываем новую запись на 10:00
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    const fab = screen.getByRole<HTMLButtonElement>('button', { name: '+ Запись' });
+    await vi.waitFor(() => expect(fab.disabled).toBe(false));
+    await user.click(fab);
+
+    const form = screen.getByRole('dialog', { name: 'Новая запись' });
+    await user.type(within(form).getByLabelText('Поиск клиента'), 'Мария');
+    await user.click(within(form).getByRole('button', { name: '+ Новый клиент' }));
+    await user.click(within(form).getByRole('button', { name: 'Добавить клиента' }));
+
+    await user.click(await within(form).findByRole('checkbox', { name: /Снятие/ }));
+    await user.click(within(form).getByRole('checkbox', { name: /Маникюр/ }));
+
+    // QA-02: по умолчанию 110 мин не помещается в окно 90 мин
+    expect(within(form).getByText(/Не хватает времени/)).toBeTruthy();
+    // Выбираем 90 мин через кнопку «В окно: 90 мин»
+    await user.click(within(form).getByRole('button', { name: 'В окно: 90 мин' }));
+    expect(within(form).queryByText(/Не хватает времени/)).toBeNull();
+
+    // QA-04: база 2 000 → скидка 200 = 1 800 → своя цена = 1 600
+    await user.click(within(form).getByRole('radio', { name: 'Скидка, ₽' }));
+    await user.type(within(form).getByLabelText('Размер скидки, ₽'), '200');
+    expect(within(form).getByText(/^1\s800 ₽$/)).toBeTruthy();
+
+    await user.click(within(form).getByRole('radio', { name: 'Своя цена' }));
+    const customInput = within(form).getByLabelText('Индивидуальная цена, ₽');
+    await user.clear(customInput);
+    await user.type(customInput, '1600');
+    expect(within(form).getByText(/^1\s600 ₽$/)).toBeTruthy();
+
+    await user.click(within(form).getByRole('button', { name: 'Сохранить запись' }));
+    const card = await screen.findByRole('button', { name: /Мария/ });
+    expect(card.textContent).toMatch(/1\s600 ₽/);
+    expect(card.textContent).toContain('11:30');
+
+    // Меняем цену услуги «Маникюр» в каталоге на 2 500 ₽ — сохранённый визит остаётся 1 600 ₽
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await user.click(screen.getByRole('button', { name: 'Изменить «Маникюр»' }));
+    const minPriceInput = screen.getByLabelText('Цена от, ₽');
+    await user.clear(minPriceInput);
+    await user.type(minPriceInput, '2500');
+    await user.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
+    await screen.findByText(/^2\s500 ₽$/);
+
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    const updatedCard = await screen.findByRole('button', { name: /Мария/ });
+    expect(updatedCard.textContent).toMatch(/1\s600 ₽/);
   });
 });

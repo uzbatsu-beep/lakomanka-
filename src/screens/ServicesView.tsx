@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { ValidationError, activeServices, addService, archiveService } from '../data/repo';
+import type { Service } from '../db';
+import { ValidationError, activeServices, addService, archiveService, updateService } from '../data/repo';
 import { isStoragePersistent } from '../lib/storage';
 import { formatMoneyRange, formatRange } from '../lib/time';
 
@@ -8,6 +9,7 @@ const toInt = (s: string) => (s.trim() === '' ? NaN : Number(s));
 
 export function ServicesView() {
   const services = useLiveQuery(() => activeServices(), []);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
@@ -20,24 +22,44 @@ export function ServicesView() {
     isStoragePersistent().then(setPersistent);
   }, []);
 
-  const add = async () => {
+  const resetForm = () => {
+    setEditingId(null);
+    setName('');
+    setMinPrice('');
+    setMaxPrice('');
+    setMin('');
+    setMax('');
+    setError(null);
+  };
+
+  const startEdit = (s: Service) => {
+    setEditingId(s.id);
+    setName(s.name);
+    setMinPrice(String(s.minPrice));
+    setMaxPrice(s.maxPrice === s.minPrice ? '' : String(s.maxPrice));
+    setMin(String(s.minMinutes));
+    setMax(s.maxMinutes === s.minMinutes ? '' : String(s.maxMinutes));
+    setError(null);
+  };
+
+  const submit = async () => {
     try {
       // Пустой максимум означает фиксированную цену или длительность
       const priceFrom = toInt(minPrice);
       const minutes = toInt(min);
-      await addService({
+      const draft = {
         name,
         minPrice: priceFrom,
         maxPrice: maxPrice.trim() === '' ? priceFrom : toInt(maxPrice),
         minMinutes: minutes,
         maxMinutes: max.trim() === '' ? minutes : toInt(max),
-      });
-      setName('');
-      setMinPrice('');
-      setMaxPrice('');
-      setMin('');
-      setMax('');
-      setError(null);
+      };
+      if (editingId) {
+        await updateService(editingId, draft);
+      } else {
+        await addService(draft);
+      }
+      resetForm();
     } catch (e) {
       setError(e instanceof ValidationError ? e.message : 'Не удалось сохранить услугу');
     }
@@ -56,9 +78,22 @@ export function ServicesView() {
               <span>{formatMoneyRange(s.minPrice, s.maxPrice)}</span>
               <button
                 type="button"
+                className="link-btn"
+                aria-label={`Изменить «${s.name}»`}
+                onClick={() => startEdit(s)}
+              >
+                Изм.
+              </button>
+              <button
+                type="button"
                 className="icon-btn icon-btn--small"
                 aria-label={`Убрать «${s.name}»`}
-                onClick={() => confirm(`Убрать «${s.name}» из списка? Сохранённые записи не изменятся.`) && archiveService(s.id)}
+                onClick={() => {
+                  if (confirm(`Убрать «${s.name}» из списка? Сохранённые записи не изменятся.`)) {
+                    if (editingId === s.id) resetForm();
+                    void archiveService(s.id);
+                  }
+                }}
               >
                 ×
               </button>
@@ -71,10 +106,10 @@ export function ServicesView() {
         className="subform"
         onSubmit={(e) => {
           e.preventDefault();
-          void add();
+          void submit();
         }}
       >
-        <h2>Новая услуга</h2>
+        <h2>{editingId ? 'Редактирование услуги' : 'Новая услуга'}</h2>
         <label>
           Название
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Маникюр с покрытием" />
@@ -105,9 +140,16 @@ export function ServicesView() {
           </label>
         </div>
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="btn btn--primary">
-          Добавить услугу
-        </button>
+        <div className="row">
+          <button type="submit" className="btn btn--primary grow">
+            {editingId ? 'Сохранить изменения' : 'Добавить услугу'}
+          </button>
+          {editingId && (
+            <button type="button" className="btn" onClick={resetForm}>
+              Отмена
+            </button>
+          )}
+        </div>
       </form>
 
       <p className="hint">

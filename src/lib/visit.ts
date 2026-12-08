@@ -1,4 +1,4 @@
-import type { Service, Visit, VisitService } from '../db';
+import type { PriceAdjustment, Service, Visit, VisitService } from '../db';
 import { addMinutes } from './time';
 
 export interface ServiceDraft {
@@ -48,6 +48,50 @@ export function summarize(services: readonly VisitService[]) {
     }),
     { minMinutes: 0, maxMinutes: 0, minBasePrice: 0, maxBasePrice: 0 },
   );
+}
+
+/** Правило 5: применяет скидку в рублях или индивидуальную итоговую цену */
+export function applyPriceAdjustment(
+  minBasePrice: number,
+  maxBasePrice: number,
+  adjustment: PriceAdjustment,
+): { agreedMinPrice: number; agreedMaxPrice: number; error: string | null } {
+  if (adjustment.kind === 'none') {
+    return { agreedMinPrice: minBasePrice, agreedMaxPrice: maxBasePrice, error: null };
+  }
+  if (adjustment.kind === 'discount') {
+    if (!Number.isInteger(adjustment.amount) || adjustment.amount < 0) {
+      return {
+        agreedMinPrice: minBasePrice,
+        agreedMaxPrice: maxBasePrice,
+        error: 'Скидка должна быть целым числом не меньше 0',
+      };
+    }
+    if (adjustment.amount > maxBasePrice) {
+      return {
+        agreedMinPrice: minBasePrice,
+        agreedMaxPrice: maxBasePrice,
+        error: 'Скидка не может превышать базовую стоимость',
+      };
+    }
+    return {
+      agreedMinPrice: Math.max(0, minBasePrice - adjustment.amount),
+      agreedMaxPrice: Math.max(0, maxBasePrice - adjustment.amount),
+      error: null,
+    };
+  }
+  if (!Number.isInteger(adjustment.total) || adjustment.total < 0) {
+    return {
+      agreedMinPrice: minBasePrice,
+      agreedMaxPrice: maxBasePrice,
+      error: 'Индивидуальная цена должна быть целым числом не меньше 0',
+    };
+  }
+  return {
+    agreedMinPrice: adjustment.total,
+    agreedMaxPrice: adjustment.total,
+    error: null,
+  };
 }
 
 export function visitEnd(v: Pick<Visit, 'start' | 'durationMinutes'>): string {

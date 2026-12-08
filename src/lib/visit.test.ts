@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Visit, VisitService } from '../db';
-import { findConflict, summarize, validateService } from './visit';
+import { applyPriceAdjustment, findConflict, summarize, validateService } from './visit';
 
 const removal: VisitService = {
   serviceId: 'a',
@@ -72,6 +72,35 @@ describe('summarize', () => {
       minBasePrice: 1900,
       maxBasePrice: 2500,
     });
+  });
+});
+
+describe('applyPriceAdjustment', () => {
+  it('QA-04: скидка 200 уменьшает базу 2 000 до 1 800, индивидуальная цена фиксирует 1 600', () => {
+    expect(applyPriceAdjustment(2000, 2000, { kind: 'discount', amount: 200 })).toEqual({
+      agreedMinPrice: 1800,
+      agreedMaxPrice: 1800,
+      error: null,
+    });
+    expect(applyPriceAdjustment(2000, 2000, { kind: 'custom', total: 1600 })).toEqual({
+      agreedMinPrice: 1600,
+      agreedMaxPrice: 1600,
+      error: null,
+    });
+  });
+
+  it('скидка на диапазон уменьшает обе границы не ниже 0 и отклоняет скидку больше максимума', () => {
+    expect(applyPriceAdjustment(1900, 2500, { kind: 'discount', amount: 200 })).toEqual({
+      agreedMinPrice: 1700,
+      agreedMaxPrice: 2300,
+      error: null,
+    });
+    expect(applyPriceAdjustment(500, 1000, { kind: 'discount', amount: 700 })).toEqual({
+      agreedMinPrice: 0,
+      agreedMaxPrice: 300,
+      error: null,
+    });
+    expect(applyPriceAdjustment(500, 1000, { kind: 'discount', amount: 1100 }).error).not.toBeNull();
   });
 });
 

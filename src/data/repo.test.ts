@@ -12,6 +12,7 @@ import {
   findAffectedVisits,
   saveWorkingDay,
   searchClients,
+  updateService,
   visitsOnDate,
 } from './repo';
 
@@ -109,5 +110,32 @@ describe('repo', () => {
     );
     await saveWorkingDay({ weekday: 2, isWorking: false, start: '12:00', end: '18:00' }, db);
     expect(await findAffectedVisits('2026-12-09', db)).toHaveLength(2);
+  });
+
+  it('QA-04: правка каталога не меняет цену уже сохранённого визита с индивидуальной ценой', async () => {
+    const s1 = await addService({ name: 'Снятие', minPrice: 500, maxPrice: 500, minMinutes: 15, maxMinutes: 20 }, db);
+    const s2 = await addService({ name: 'Маникюр', minPrice: 1500, maxPrice: 1500, minMinutes: 60, maxMinutes: 90 }, db);
+    const client = await addClient('Анна', '', db);
+
+    const visit = await createVisit(
+      {
+        clientId: client.id,
+        start: '2026-12-09T10:00',
+        durationMinutes: 90,
+        services: [snapshot(s1), snapshot(s2)],
+        adjustment: { kind: 'custom', total: 1600 },
+      },
+      db,
+    );
+
+    await updateService(s2.id, { name: 'Маникюр', minPrice: 2200, maxPrice: 2500, minMinutes: 60, maxMinutes: 90 }, db);
+    const stored = await db.visits.get(visit.id);
+    expect(stored).toMatchObject({
+      minBasePrice: 2000,
+      maxBasePrice: 2000,
+      agreedMinPrice: 1600,
+      agreedMaxPrice: 1600,
+      adjustment: { kind: 'custom', total: 1600 },
+    });
   });
 });

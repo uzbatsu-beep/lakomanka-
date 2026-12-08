@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
-import { db, type Client } from '../db';
+import { useEffect, useState } from 'react';
+import { db, type Client, type PriceAdjustment } from '../db';
 import { ClientPicker } from '../components/ClientPicker';
 import {
   ConflictError,
@@ -12,8 +12,16 @@ import {
   visitsOnDate,
 } from '../data/repo';
 import { availableMinutesFrom, checkSlot, workingDayFor } from '../lib/schedule';
-import { addMinutes, combine, formatDuration, formatMoneyRange, formatRange, timePart } from '../lib/time';
-import { snapshot, summarize, visitEnd } from '../lib/visit';
+import {
+  addMinutes,
+  combine,
+  formatDuration,
+  formatMoney,
+  formatMoneyRange,
+  formatRange,
+  timePart,
+} from '../lib/time';
+import { applyPriceAdjustment, snapshot, summarize, visitEnd } from '../lib/visit';
 
 interface Props {
   initialDate: string;
@@ -22,12 +30,18 @@ interface Props {
   onSaved: (date: string) => void;
 }
 
+const toInt = (s: string) => (s.trim() === '' ? 0 : Number(s));
+
 export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props) {
   const services = useLiveQuery(() => activeServices(), []);
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState(initialTime ?? '10:00');
   const [client, setClient] = useState<Client | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [durationInput, setDurationInput] = useState('');
+  const [adjKind, setAdjKind] = useState<PriceAdjustment['kind']>('none');
+  const [discountInput, setDiscountInput] = useState('');
+  const [customPriceInput, setCustomPriceInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -37,9 +51,24 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
 
   const chosen = (services ?? []).filter((s) => selected.includes(s.id)).map(snapshot);
   const { minMinutes, maxMinutes, minBasePrice, maxBasePrice } = summarize(chosen);
-  // Правило 2: по умолчанию резервируется верхняя граница
-  const duration = maxMinutes;
+
+  // Правило 2: при изменении состава услуг по умолчанию резервируется верхняя граница
+  useEffect(() => {
+    setDurationInput(maxMinutes > 0 ? String(maxMinutes) : '');
+  }, [maxMinutes]);
+
+  const parsedDuration = durationInput.trim() === '' ? NaN : Number(durationInput);
+  const duration = Number.isInteger(parsedDuration) && parsedDuration > 0 ? parsedDuration : 0;
   const start = combine(date, time);
+
+  const adjustment: PriceAdjustment =
+    adjKind === 'discount'
+      ? { kind: 'discount', amount: toInt(discountInput) }
+      : adjKind === 'custom'
+        ? { kind: 'custom', total: customPriceInput.trim() === '' ? NaN : Number(customPriceInput) }
+        : { kind: 'none' };
+
+  const priced = applyPriceAdjustment(minBasePrice, maxBasePrice, adjustment);
 
   const workingDay = workingDays ? workingDayFor(date, workingDays) : undefined;
   const availMinutes =
@@ -56,9 +85,18 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
 
   const save = async () => {
     if (!client) return setError('Выберите или добавьте клиента');
+    if (duration <= 0) return setError('Укажите длительность визита больше 0');
+    if (priced.error) return setError(priced.error);
     setSaving(true);
+    setError(null);
     try {
-      await createVisit({ clientId: client.id, start, durationMinutes: duration, services: chosen });
+      await createVisit({
+        clientId: client.id,
+        start,
+        durationMinutes: duration,
+        services: chosen,
+        adjustment,
+      });
       onSaved(date);
     } catch (e) {
       if (e instanceof ConflictError) {
@@ -74,6 +112,8 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
       setSaving(false);
     }
   };
+
+  const canSave = !saving && chosen.length > 0 && Boolean(client) && duration > 0 && !priced.error;
 
   return (
     <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="visit-form-title">
@@ -119,35 +159,179 @@ export function VisitForm({ initialDate, initialTime, onClose, onSaved }: Props)
         </fieldset>
 
         {chosen.length > 0 && (
-          <dl className="summary">
-            <dt>Длительность</dt>
-            <dd>{formatRange(minMinutes, maxMinutes)}</dd>
-            <dt>Резерв</dt>
-            <dd>
-              {formatDuration(duration)}, до {timePart(addMinutes(start, duration))}
-            </dd>
-            {availMinutes !== undefined && availMinutes > 0 && availMinutes < duration && (
-              <>
-                <dt>Доступно в окне</dt>
-                <dd className="error">{formatDuration(availMinutes)}</dd>
-              </>
-            )}
-            <dt>Стоимость</dt>
-            <dd className="summary__price">{formatMoneyRange(minBasePrice, maxBasePrice)}</dd>
-          </dl>
+          <>
+            <fieldset>
+              <legend>Длительность</legend>
+              <p className="hint">Диапазон по услугам: {formatRange(minMinutes, maxMinutes)}</p>
+              <div className="row">
+                <label className="grow">
+                  Плановая длительность, мин
+                  <input
+                    inputMode="numeric"
+                    value={durationInput}
+                    onChange={(e) => {
+                      setDurationInput(e.target.value);
+                      setError(null);
+                    }}
+                  />
+                </label>
+                {duration > 0 && (
+                  <span className="hint" style={{ paddingBottom: '12px' }}>
+                    до {timePart(addMinutes(start, duration))}
+                  </span>
+                )}
+              </div>
+              {minMinutes < maxMinutes && (
+                <div className="pill-row">
+                  <button
+                    type="button"
+                    className="pill"
+                    onClick={() => {
+                      setDurationInput(String(minMinutes));
+                      setError(null);
+                    }}
+                  >
+                    Мин: {minMinutes} мин
+                  </button>
+                  {availMinutes !== undefined && availMinutes >= minMinutes && availMinutes < maxMinutes && (
+                    <button
+                      type="button"
+                      className="pill"
+                      onClick={() => {
+                        setDurationInput(String(availMinutes));
+                        setError(null);
+                      }}
+                    >
+                      В окно: {availMinutes} мин
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="pill"
+                    onClick={() => {
+                      setDurationInput(String(maxMinutes));
+                      setError(null);
+                    }}
+                  >
+                    Макс: {maxMinutes} мин
+                  </button>
+                </div>
+              )}
+            </fieldset>
+
+            <fieldset>
+              <legend>Стоимость</legend>
+              <div className="segmented" role="radiogroup" aria-label="Коррекция цены">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={adjKind === 'none'}
+                  onClick={() => {
+                    setAdjKind('none');
+                    setError(null);
+                  }}
+                >
+                  По прайсу
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={adjKind === 'discount'}
+                  onClick={() => {
+                    setAdjKind('discount');
+                    setError(null);
+                  }}
+                >
+                  Скидка, ₽
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={adjKind === 'custom'}
+                  onClick={() => {
+                    setAdjKind('custom');
+                    if (customPriceInput === '') setCustomPriceInput(String(minBasePrice));
+                    setError(null);
+                  }}
+                >
+                  Своя цена
+                </button>
+              </div>
+
+              {adjKind === 'discount' && (
+                <label>
+                  Размер скидки, ₽
+                  <input
+                    inputMode="numeric"
+                    value={discountInput}
+                    onChange={(e) => {
+                      setDiscountInput(e.target.value);
+                      setError(null);
+                    }}
+                    placeholder="0"
+                  />
+                </label>
+              )}
+
+              {adjKind === 'custom' && (
+                <label>
+                  Индивидуальная цена, ₽
+                  <input
+                    inputMode="numeric"
+                    value={customPriceInput}
+                    onChange={(e) => {
+                      setCustomPriceInput(e.target.value);
+                      setError(null);
+                    }}
+                  />
+                </label>
+              )}
+            </fieldset>
+
+            <dl className="summary">
+              <dt>Длительность</dt>
+              <dd>{formatRange(minMinutes, maxMinutes)}</dd>
+              {duration > 0 && (
+                <>
+                  <dt>Резерв</dt>
+                  <dd>
+                    {formatDuration(duration)}, до {timePart(addMinutes(start, duration))}
+                  </dd>
+                </>
+              )}
+              {availMinutes !== undefined && availMinutes > 0 && duration > availMinutes && (
+                <>
+                  <dt>Доступно в окне</dt>
+                  <dd className="error">Не хватает времени ({formatDuration(availMinutes)})</dd>
+                </>
+              )}
+              {adjKind !== 'none' && (
+                <>
+                  <dt>Базовая цена</dt>
+                  <dd>{formatMoneyRange(minBasePrice, maxBasePrice)}</dd>
+                </>
+              )}
+              {adjKind === 'discount' && !priced.error && toInt(discountInput) > 0 && (
+                <>
+                  <dt>Скидка</dt>
+                  <dd>−{formatMoney(toInt(discountInput))}</dd>
+                </>
+              )}
+              <dt>Итого</dt>
+              <dd className="summary__price">
+                {formatMoneyRange(priced.agreedMinPrice, priced.agreedMaxPrice)}
+              </dd>
+            </dl>
+          </>
         )}
 
+        {priced.error && <p className="error">{priced.error}</p>}
         {slotHint && !slotHint.ok && !error && <p className="error">{slotHint.message}</p>}
         {error && <p className="error">{error}</p>}
       </div>
 
       <footer className="sheet__footer">
-        <button
-          type="button"
-          className="btn btn--primary btn--wide"
-          onClick={save}
-          disabled={saving || chosen.length === 0 || !client}
-        >
+        <button type="button" className="btn btn--primary btn--wide" onClick={save} disabled={!canSave}>
           Сохранить запись
         </button>
       </footer>

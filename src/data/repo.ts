@@ -5,6 +5,7 @@ import {
   type ClosedKind,
   type ClosedPeriod,
   type PlannerDb,
+  type PriceAdjustment,
   type Service,
   type Visit,
   type VisitService,
@@ -18,7 +19,7 @@ import {
   workingDayFor,
 } from '../lib/schedule';
 import { addDays, combine, datePart, toDateTimeKey } from '../lib/time';
-import { summarize, validateService, type ServiceDraft } from '../lib/visit';
+import { applyPriceAdjustment, summarize, validateService, type ServiceDraft } from '../lib/visit';
 
 export class ValidationError extends Error {}
 
@@ -49,6 +50,21 @@ export function activeServices(db: PlannerDb = defaultDb): Promise<Service[]> {
 
 export async function archiveService(id: string, db: PlannerDb = defaultDb): Promise<void> {
   await db.services.update(id, { archived: true });
+}
+
+/** Правило 6: правка каталога не меняет уже оформленные визиты */
+export async function updateService(
+  id: string,
+  draft: ServiceDraft,
+  db: PlannerDb = defaultDb,
+): Promise<Service> {
+  const error = validateService(draft);
+  if (error) throw new ValidationError(error);
+  const existing = await db.services.get(id);
+  if (!existing) throw new ValidationError('Услуга не найдена');
+  const updated: Service = { ...existing, ...draft, name: draft.name.trim() };
+  await db.services.put(updated);
+  return updated;
 }
 
 // ---------- Клиенты ----------
@@ -169,6 +185,7 @@ export interface NewVisit {
   start: string;
   durationMinutes: number;
   services: VisitService[];
+  adjustment?: PriceAdjustment;
 }
 
 export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): Promise<Visit> {
@@ -177,6 +194,10 @@ export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): P
     throw new ValidationError('Длительность должна быть больше 0');
 
   const { minBasePrice, maxBasePrice } = summarize(input.services);
+  const adjustment: PriceAdjustment = input.adjustment ?? { kind: 'none' };
+  const priced = applyPriceAdjustment(minBasePrice, maxBasePrice, adjustment);
+  if (priced.error) throw new ValidationError(priced.error);
+
   const timestamp = now();
   const visit: Visit = {
     id: newId(),
@@ -187,9 +208,9 @@ export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): P
     services: input.services,
     minBasePrice,
     maxBasePrice,
-    agreedMinPrice: minBasePrice,
-    agreedMaxPrice: maxBasePrice,
-    adjustment: { kind: 'none' },
+    agreedMinPrice: priced.agreedMinPrice,
+    agreedMaxPrice: priced.agreedMaxPrice,
+    adjustment,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
