@@ -4,11 +4,13 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import { db, type Client, type TemplateKind, type Visit } from './db';
 import { MessageComposer } from './components/MessageComposer';
 import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
-import { addDays, datePart, timePart, today } from './lib/time';
+import { findRepeatCandidates, splitUpcomingVisits } from './lib/reminders';
+import { addDays, datePart, timePart, toDateTimeKey, today } from './lib/time';
 import { BackupView } from './screens/BackupView';
 import { ClientDetails } from './screens/ClientDetails';
 import { ClientsView } from './screens/ClientsView';
 import { DayView } from './screens/DayView';
+import { RemindersView } from './screens/RemindersView';
 import { ScheduleView } from './screens/ScheduleView';
 import { ServicesView } from './screens/ServicesView';
 import { VisitDetails } from './screens/VisitDetails';
@@ -16,7 +18,7 @@ import { VisitForm } from './screens/VisitForm';
 import { WeekView } from './screens/WeekView';
 
 type Tab = 'calendar' | 'clients' | 'schedule' | 'services' | 'backup';
-type CalendarMode = 'day' | 'week';
+type CalendarMode = 'day' | 'week' | 'reminders';
 type Overlay =
   | { kind: 'newVisit'; date: string; time?: string; client?: Client }
   | { kind: 'editVisit'; visit: Visit; client?: Client }
@@ -35,6 +37,16 @@ export function App() {
   const hasData = useLiveQuery(async () => {
     const [s, c, v] = await Promise.all([db.services.count(), db.clients.count(), db.visits.count()]);
     return s + c + v > 0;
+  }, []);
+  const remindersCount = useLiveQuery(async () => {
+    const [clients, visits, services] = await Promise.all([
+      db.clients.toArray(),
+      db.visits.toArray(),
+      db.services.toArray(),
+    ]);
+    const { tomorrowVisits } = splitUpcomingVisits(visits, toDateTimeKey(new Date()));
+    const repeats = findRepeatCandidates(clients, visits, services, today());
+    return tomorrowVisits.length + repeats.length;
   }, []);
   const {
     needRefresh: [needRefresh],
@@ -89,6 +101,14 @@ export function App() {
               >
                 Неделя
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={calendarMode === 'reminders'}
+                onClick={() => setCalendarMode('reminders')}
+              >
+                Напоминания{remindersCount ? ` (${remindersCount})` : ''}
+              </button>
             </div>
             {calendarMode === 'day' ? (
               <DayView
@@ -98,12 +118,20 @@ export function App() {
                 onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
                 onGoToServices={() => setTab('services')}
               />
-            ) : (
+            ) : calendarMode === 'week' ? (
               <WeekView
                 date={date}
                 onDateChange={setDate}
                 onOpenDay={openDay}
                 onNewVisit={(visitDate, time) => setOverlay({ kind: 'newVisit', date: visitDate, time })}
+              />
+            ) : (
+              <RemindersView
+                onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
+                onMessage={(client, visit, initialKind) =>
+                  setOverlay({ kind: 'message', client, visit, initialKind })
+                }
+                onNewVisit={(client) => setOverlay({ kind: 'newVisit', date: today(), client })}
               />
             )}
           </>

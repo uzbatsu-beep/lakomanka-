@@ -829,3 +829,28 @@ legend {
   font-size: 0.9rem;
   white-space: pre-wrap;
 }
+
+/* ---------- Напоминания ---------- */
+
+.reminder-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.reminder-card--done {
+  border-left-color: var(--border);
+  opacity: 0.7;
+}
+
+.reminder-card__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}

@@ -3,10 +3,11 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { saveWorkingDay } from './data/repo';
+import { addClient, addService as addServiceRepo, createVisit, saveWorkingDay } from './data/repo';
 import { db } from './db';
 import { exportBackup } from './lib/backup';
-import { today, weekdayOf } from './lib/time';
+import { addDays, combine, today, weekdayOf } from './lib/time';
+import { snapshot } from './lib/visit';
 
 vi.mock('virtual:pwa-register/react', () => ({
   useRegisterSW: () => ({ needRefresh: [false, () => {}], updateServiceWorker: () => {} }),
@@ -380,5 +381,56 @@ describe('DEV-07 в интерфейсе', () => {
     // Нажимаем «Поделиться»
     await user.click(within(composer).getByRole('button', { name: 'Поделиться' }));
     expect(shareMock).toHaveBeenCalledWith({ text: 'Перенос для Ирина на 10:00' });
+  });
+});
+
+describe('DEV-08 в интерфейсе', () => {
+  it('показывает завтрашние визиты и клиентов на повторный визит, открывает шаблон напоминания', async () => {
+    const tomorrow = addDays(today(), 1);
+    const oldDate = addDays(today(), -25);
+    await saveWorkingDay({ weekday: weekdayOf(tomorrow), isWorking: true, start: '09:00', end: '18:00' });
+    await saveWorkingDay({ weekday: weekdayOf(oldDate), isWorking: true, start: '09:00', end: '18:00' });
+
+    const service = await addServiceRepo({
+      name: 'Маникюр',
+      minPrice: 1500,
+      maxPrice: 1500,
+      minMinutes: 60,
+      maxMinutes: 60,
+      repeatDays: 21,
+    });
+    const tomorrowClient = await addClient('Татьяна', '+7 900 111-11-11');
+    const repeatClient = await addClient('Юлия', '+7 900 222-22-22');
+
+    await createVisit({
+      clientId: tomorrowClient.id,
+      start: combine(tomorrow, '11:00'),
+      durationMinutes: 60,
+      services: [snapshot(service)],
+    });
+    await createVisit({
+      clientId: repeatClient.id,
+      start: combine(oldDate, '12:00'),
+      durationMinutes: 60,
+      services: [snapshot(service)],
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // В переключателе календаря видно счётчик «Напоминания (2)»
+    const tab = await screen.findByRole('tab', { name: 'Напоминания (2)' });
+    await user.click(tab);
+
+    await screen.findByText('Татьяна');
+    await screen.findByText('Юлия');
+    expect(screen.getByText(/25 дн\. назад/)).toBeTruthy();
+
+    // Нажимаем «Напомнить» у завтрашней записи — открывается шаблон «Напоминание»
+    await user.click(screen.getByRole('button', { name: 'Напомнить' }));
+    const composer = screen.getByRole('dialog', { name: 'Сообщение клиенту' });
+    const textarea = within(composer).getByLabelText<HTMLTextAreaElement>('Текст сообщения');
+    await vi.waitFor(() => expect(textarea.value).toContain('Напоминаю о вашей записи'));
+    expect(textarea.value).toContain('Татьяна');
   });
 });
