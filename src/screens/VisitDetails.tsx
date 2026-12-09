@@ -19,10 +19,19 @@ interface Props {
   onEdit: (visit: Visit, client?: Client) => void;
   onRepeat: (visit: Visit, client: Client) => void;
   onOpenClient: (clientId: string) => void;
+  onMessage: (visit: Visit, client?: Client) => void;
   onCancelled: () => void;
 }
 
-export function VisitDetails({ visit, onClose, onEdit, onRepeat, onOpenClient, onCancelled }: Props) {
+export function VisitDetails({
+  visit,
+  onClose,
+  onEdit,
+  onRepeat,
+  onOpenClient,
+  onMessage,
+  onCancelled,
+}: Props) {
   const client = useLiveQuery(() => db.clients.get(visit.clientId), [visit.clientId]);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -101,10 +110,18 @@ export function VisitDetails({ visit, onClose, onEdit, onRepeat, onOpenClient, o
         </dl>
 
         <div className="actions-col">
+          <button
+            type="button"
+            className="btn btn--primary btn--wide"
+            onClick={() => onMessage(visit, client)}
+          >
+            Написать клиенту
+          </button>
+
           {visit.status === 'planned' && (
             <button
               type="button"
-              className="btn btn--primary btn--wide"
+              className="btn btn--wide"
               onClick={() => onEdit(visit, client)}
             >
               Перенести или изменить

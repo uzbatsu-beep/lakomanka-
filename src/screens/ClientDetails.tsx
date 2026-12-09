@@ -16,9 +16,10 @@ interface Props {
   onClose: () => void;
   onOpenVisit: (visit: Visit) => void;
   onNewVisit: (client: Client) => void;
+  onMessageRepeat: (client: Client, lastVisit?: Visit) => void;
 }
 
-export function ClientDetails({ clientId, onClose, onOpenVisit, onNewVisit }: Props) {
+export function ClientDetails({ clientId, onClose, onOpenVisit, onNewVisit, onMessageRepeat }: Props) {
   const client = useLiveQuery(
     async () => (await db.clients.get(clientId)) ?? null,
     [clientId],
@@ -133,13 +134,27 @@ export function ClientDetails({ clientId, onClose, onOpenVisit, onNewVisit }: Pr
               )}
             </section>
 
-            <button
-              type="button"
-              className="btn btn--primary btn--wide"
-              onClick={() => onNewVisit(client)}
-            >
-              Записать на визит
-            </button>
+            <div className="actions-col">
+              <button
+                type="button"
+                className="btn btn--primary btn--wide"
+                onClick={() => onNewVisit(client)}
+              >
+                Записать на визит
+              </button>
+              <button
+                type="button"
+                className="btn btn--wide"
+                onClick={() =>
+                  onMessageRepeat(
+                    client,
+                    visits?.find((v) => v.status === 'planned'),
+                  )
+                }
+              >
+                Написать о повторном визите
+              </button>
+            </div>
 
             <section className="screen" style={{ gap: '10px' }}>
               <h3>История посещений ({visits?.length ?? 0})</h3>

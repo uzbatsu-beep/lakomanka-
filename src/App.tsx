@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { db, type Client, type Visit } from './db';
+import { db, type Client, type TemplateKind, type Visit } from './db';
+import { MessageComposer } from './components/MessageComposer';
 import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
 import { addDays, datePart, timePart, today } from './lib/time';
 import { BackupView } from './screens/BackupView';
@@ -21,6 +22,7 @@ type Overlay =
   | { kind: 'editVisit'; visit: Visit; client?: Client }
   | { kind: 'visit'; visit: Visit }
   | { kind: 'client'; clientId: string }
+  | { kind: 'message'; client?: Client; visit?: Visit; initialKind?: TemplateKind }
   | null;
 
 export function App() {
@@ -174,6 +176,7 @@ export function App() {
             })
           }
           onOpenClient={(clientId) => setOverlay({ kind: 'client', clientId })}
+          onMessage={(visit, client) => setOverlay({ kind: 'message', visit, client })}
           onCancelled={() => setOverlay(null)}
         />
       )}
@@ -183,6 +186,17 @@ export function App() {
           onClose={() => setOverlay(null)}
           onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
           onNewVisit={(client) => setOverlay({ kind: 'newVisit', date, client })}
+          onMessageRepeat={(client, lastVisit) =>
+            setOverlay({ kind: 'message', client, visit: lastVisit, initialKind: 'repeat' })
+          }
+        />
+      )}
+      {overlay?.kind === 'message' && (
+        <MessageComposer
+          client={overlay.client}
+          visit={overlay.visit}
+          initialKind={overlay.initialKind}
+          onClose={() => setOverlay(null)}
         />
       )}
 

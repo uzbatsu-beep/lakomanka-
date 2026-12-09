@@ -334,3 +334,51 @@ describe('DEV-06 в интерфейсе', () => {
     expect(within(reopenedCard).getByText('Маникюр')).toBeTruthy();
   });
 });
+
+describe('DEV-07 в интерфейсе', () => {
+  it('готовит сообщение из записи по шаблонам, даёт отредактировать шаблон и поделиться', async () => {
+    const shareMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: shareMock, configurable: true });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await addService(user, 'Маникюр', '1500', '', '60', '');
+
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    const fab = screen.getByRole<HTMLButtonElement>('button', { name: '+ Запись' });
+    await vi.waitFor(() => expect(fab.disabled).toBe(false));
+    await user.click(fab);
+
+    const form = screen.getByRole('dialog', { name: 'Новая запись' });
+    await user.type(within(form).getByLabelText('Поиск клиента'), 'Ирина');
+    await user.click(within(form).getByRole('button', { name: '+ Новый клиент' }));
+    await user.click(within(form).getByRole('button', { name: 'Добавить клиента' }));
+    await user.click(await within(form).findByRole('checkbox', { name: /Маникюр/ }));
+    await user.click(within(form).getByRole('button', { name: 'Сохранить запись' }));
+
+    // Открываем запись → Написать клиенту
+    await user.click(await screen.findByRole('button', { name: /Ирина/ }));
+    await user.click(screen.getByRole('button', { name: 'Написать клиенту' }));
+
+    const composer = screen.getByRole('dialog', { name: 'Сообщение клиенту' });
+    const textarea = within(composer).getByLabelText<HTMLTextAreaElement>('Текст сообщения');
+    await vi.waitFor(() => expect(textarea.value).toContain('Ирина'));
+    expect(textarea.value).toContain('10:00');
+    expect(textarea.value).toContain('Маникюр');
+
+    // Переключаемся на шаблон «Перенос», редактируем его и сохраняем
+    await user.click(within(composer).getByRole('tab', { name: 'Перенос' }));
+    await vi.waitFor(() => expect(textarea.value).toContain('перенесена'));
+    await user.click(within(composer).getByRole('button', { name: 'Изменить шаблон' }));
+    const tplInput = within(composer).getByLabelText('Текст шаблона');
+    fireEvent.change(tplInput, { target: { value: 'Перенос для {имя} на {время}' } });
+    await user.click(within(composer).getByRole('button', { name: 'Сохранить шаблон' }));
+    await vi.waitFor(() => expect(textarea.value).toBe('Перенос для Ирина на 10:00'));
+
+    // Нажимаем «Поделиться»
+    await user.click(within(composer).getByRole('button', { name: 'Поделиться' }));
+    expect(shareMock).toHaveBeenCalledWith({ text: 'Перенос для Ирина на 10:00' });
+  });
+});

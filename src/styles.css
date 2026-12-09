@@ -686,6 +686,12 @@ legend {
   font-variant-numeric: tabular-nums;
 }
 
+.pill--active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .workday-row {
   display: flex;
   align-items: center;

@@ -82,12 +82,20 @@ export interface Visit {
   updatedAt: string;
 }
 
+export type TemplateKind = 'confirm' | 'reminder' | 'reschedule' | 'cancel' | 'repeat';
+
+export interface MessageTemplate {
+  kind: TemplateKind;
+  text: string;
+}
+
 export class PlannerDb extends Dexie {
   clients!: EntityTable<Client, 'id'>;
   services!: EntityTable<Service, 'id'>;
   workingDays!: EntityTable<WorkingDay, 'weekday'>;
   closedPeriods!: EntityTable<ClosedPeriod, 'id'>;
   visits!: EntityTable<Visit, 'id'>;
+  messageTemplates!: EntityTable<MessageTemplate, 'kind'>;
 
   constructor(name = 'lakomanka') {
     super(name);
@@ -151,6 +159,15 @@ export class PlannerDb extends Dexie {
       workingDays: 'weekday',
       closedPeriods: 'id, start, end',
       visits: 'id, start, clientId, status',
+    });
+    // v4: пользовательские шаблоны сообщений клиентам
+    this.version(4).stores({
+      clients: 'id, name, phoneDigits',
+      services: 'id, name, archived',
+      workingDays: 'weekday',
+      closedPeriods: 'id, start, end',
+      visits: 'id, start, clientId, status',
+      messageTemplates: 'kind',
     });
   }
 }
