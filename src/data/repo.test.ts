@@ -13,8 +13,10 @@ import {
   findAffectedVisits,
   saveWorkingDay,
   searchClients,
+  updateClient,
   updateService,
   updateVisit,
+  visitsByClient,
   visitsOnDate,
 } from './repo';
 
@@ -184,5 +186,36 @@ describe('repo', () => {
     const all = await visitsOnDate('2026-12-09', db);
     expect(all.filter((v) => v.status === 'cancelled')).toHaveLength(1);
     expect(all.filter((v) => v.status === 'planned')).toHaveLength(2);
+  });
+
+  it('DEV-06: обновляет контакты и пожелания клиента, возвращает историю визитов от новых к старым', async () => {
+    const service = await addService(
+      { name: 'Маникюр', minPrice: 1500, maxPrice: 1500, minMinutes: 60, maxMinutes: 60, repeatDays: 28 },
+      db,
+    );
+    expect(service.repeatDays).toBe(28);
+
+    const client = await addClient('Анна', '+7 912 000-00-01', 'Любит квадратную форму', db);
+    expect(client.notes).toBe('Любит квадратную форму');
+
+    const updated = await updateClient(
+      client.id,
+      { name: 'Анна Петрова', phone: '+7 (912) 111-22-33', notes: 'Аллергия на базу X' },
+      db,
+    );
+    expect(updated.phoneDigits).toBe('79121112233');
+    expect(updated.notes).toBe('Аллергия на базу X');
+
+    await createVisit(
+      { clientId: client.id, start: '2026-12-09T10:00', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+    await createVisit(
+      { clientId: client.id, start: '2026-12-10T14:00', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+
+    const history = await visitsByClient(client.id, db);
+    expect(history.map((v) => v.start)).toEqual(['2026-12-10T14:00', '2026-12-09T10:00']);
   });
 });

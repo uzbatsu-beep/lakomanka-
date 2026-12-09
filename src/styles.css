@@ -45,12 +45,14 @@ h3 {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
 
-input {
+input,
+textarea {
   width: 100%;
   min-height: 44px;
   padding: 8px 12px;
@@ -59,7 +61,12 @@ input {
   background: var(--surface);
 }
 
-input:focus {
+textarea {
+  resize: vertical;
+}
+
+input:focus,
+textarea:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
@@ -127,6 +134,8 @@ legend {
   border: 0;
   background: none;
   color: var(--muted);
+  font-size: 0.85rem;
+  padding: 0 2px;
 }
 
 .tabs button[aria-current='true'] {
@@ -757,4 +766,60 @@ legend {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   border: 0;
+}
+
+/* ---------- Клиенты ---------- */
+
+.client-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: left;
+}
+
+.client-card__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.client-card__main small {
+  color: var(--muted);
+}
+
+.client-card__notes {
+  font-size: 0.85rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.client-heading-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--accent);
+}
+
+.client-note-inline {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
 }

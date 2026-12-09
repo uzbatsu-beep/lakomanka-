@@ -5,6 +5,8 @@ import { db, type Client, type Visit } from './db';
 import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
 import { addDays, datePart, timePart, today } from './lib/time';
 import { BackupView } from './screens/BackupView';
+import { ClientDetails } from './screens/ClientDetails';
+import { ClientsView } from './screens/ClientsView';
 import { DayView } from './screens/DayView';
 import { ScheduleView } from './screens/ScheduleView';
 import { ServicesView } from './screens/ServicesView';
@@ -12,12 +14,13 @@ import { VisitDetails } from './screens/VisitDetails';
 import { VisitForm } from './screens/VisitForm';
 import { WeekView } from './screens/WeekView';
 
-type Tab = 'calendar' | 'schedule' | 'services' | 'backup';
+type Tab = 'calendar' | 'clients' | 'schedule' | 'services' | 'backup';
 type CalendarMode = 'day' | 'week';
 type Overlay =
   | { kind: 'newVisit'; date: string; time?: string; client?: Client }
   | { kind: 'editVisit'; visit: Visit; client?: Client }
   | { kind: 'visit'; visit: Visit }
+  | { kind: 'client'; clientId: string }
   | null;
 
 export function App() {
@@ -103,6 +106,9 @@ export function App() {
             )}
           </>
         )}
+        {tab === 'clients' && (
+          <ClientsView onOpenClient={(clientId) => setOverlay({ kind: 'client', clientId })} />
+        )}
         {tab === 'schedule' && <ScheduleView onOpenDate={openDay} />}
         {tab === 'services' && <ServicesView />}
         {tab === 'backup' && <BackupView lastBackupAt={lastBackupAt} onBackupSaved={setLastBackupAt} />}
@@ -111,6 +117,9 @@ export function App() {
       <nav className="tabs">
         <button type="button" aria-current={tab === 'calendar'} onClick={() => setTab('calendar')}>
           Календарь
+        </button>
+        <button type="button" aria-current={tab === 'clients'} onClick={() => setTab('clients')}>
+          Клиенты
         </button>
         <button type="button" aria-current={tab === 'schedule'} onClick={() => setTab('schedule')}>
           График
@@ -164,7 +173,16 @@ export function App() {
               client,
             })
           }
+          onOpenClient={(clientId) => setOverlay({ kind: 'client', clientId })}
           onCancelled={() => setOverlay(null)}
+        />
+      )}
+      {overlay?.kind === 'client' && (
+        <ClientDetails
+          clientId={overlay.clientId}
+          onClose={() => setOverlay(null)}
+          onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
+          onNewVisit={(client) => setOverlay({ kind: 'newVisit', date, client })}
         />
       )}
 

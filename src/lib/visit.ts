@@ -1,12 +1,15 @@
 import type { PriceAdjustment, Service, Visit, VisitService } from '../db';
 import { addMinutes } from './time';
 
+export const DEFAULT_REPEAT_DAYS = 21;
+
 export interface ServiceDraft {
   name: string;
   minPrice: number;
   maxPrice: number;
   minMinutes: number;
   maxMinutes: number;
+  repeatDays?: number;
 }
 
 /** Правило 1: цены ≥ 0, обе границы длительности > 0, минимум не превышает максимум */
@@ -22,6 +25,8 @@ export function validateService(s: ServiceDraft): string | null {
   if (!Number.isInteger(s.maxMinutes) || s.maxMinutes <= 0)
     return 'Максимальная длительность должна быть больше 0';
   if (s.minMinutes > s.maxMinutes) return 'Минимум длительности не может быть больше максимума';
+  if (s.repeatDays !== undefined && (!Number.isInteger(s.repeatDays) || s.repeatDays <= 0))
+    return 'Интервал повтора должен быть целым числом дней больше 0';
   return null;
 }
 

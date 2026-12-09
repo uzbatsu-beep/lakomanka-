@@ -182,7 +182,7 @@ describe('DEV-03 в интерфейсе', () => {
 
     // Меняем цену услуги «Маникюр» в каталоге на 2 500 ₽ — сохранённый визит остаётся 1 600 ₽
     await user.click(screen.getByRole('button', { name: 'Услуги' }));
-    await user.click(screen.getByRole('button', { name: 'Изменить «Маникюр»' }));
+    await user.click(await screen.findByRole('button', { name: 'Изменить «Маникюр»' }));
     const minPriceInput = screen.getByLabelText('Цена от, ₽');
     await user.clear(minPriceInput);
     await user.type(minPriceInput, '2500');
@@ -290,5 +290,47 @@ describe('DEV-05 в интерфейсе', () => {
     // Услуга снова в каталоге
     await user.click(screen.getByRole('button', { name: 'Услуги' }));
     await screen.findByText('Педикюр');
+  });
+});
+
+describe('DEV-06 в интерфейсе', () => {
+  it('карточка клиента: пожелания, редактирование, запись из карточки и история визитов', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await addService(user, 'Маникюр', '1500', '', '60', '');
+
+    // Создаём клиента на вкладке «Клиенты» с пожеланиями
+    await user.click(screen.getByRole('button', { name: 'Клиенты' }));
+    await user.click(screen.getByRole('button', { name: '+ Новый' }));
+    await user.type(screen.getByLabelText('Имя'), 'Светлана');
+    await user.type(screen.getByLabelText('Телефон'), '+7 900 555-44-33');
+    await user.type(screen.getByLabelText('Пожелания и особенности'), 'Миндальная форма');
+    await user.click(screen.getByRole('button', { name: 'Сохранить клиента' }));
+
+    // Открылась карточка клиента — редактируем пожелания
+    const card = await screen.findByRole('dialog', { name: 'Карточка клиента' });
+    await within(card).findByText('Миндальная форма');
+    await user.click(within(card).getByRole('button', { name: 'Изменить' }));
+    const notesInput = within(card).getByLabelText('Пожелания и особенности');
+    await user.clear(notesInput);
+    await user.type(notesInput, 'Миндальная форма, чай без сахара');
+    await user.click(within(card).getByRole('button', { name: 'Сохранить' }));
+    await within(card).findByText('Миндальная форма, чай без сахара');
+
+    // Записываем на визит прямо из карточки
+    await user.click(within(card).getByRole('button', { name: 'Записать на визит' }));
+    const form = screen.getByRole('dialog', { name: 'Новая запись' });
+    await user.click(await within(form).findByRole('checkbox', { name: /Маникюр/ }));
+    await user.click(within(form).getByRole('button', { name: 'Сохранить запись' }));
+
+    // В деталях визита видны пожелания и ссылка на карточку клиента с историей
+    await user.click(await screen.findByRole('button', { name: /Светлана/ }));
+    await screen.findByText('Миндальная форма, чай без сахара');
+    await user.click(screen.getByRole('button', { name: /Светлана ›/ }));
+    const reopenedCard = await screen.findByRole('dialog', { name: 'Карточка клиента' });
+    await within(reopenedCard).findByText('История посещений (1)');
+    expect(within(reopenedCard).getByText('Маникюр')).toBeTruthy();
   });
 });

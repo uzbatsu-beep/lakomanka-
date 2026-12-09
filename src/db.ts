@@ -12,6 +12,8 @@ export interface Client {
   phone: string;
   /** Только цифры телефона — для поиска независимо от пробелов, скобок и дефисов */
   phoneDigits: string;
+  /** Пожелания и особенности клиента (аллергии, форма, предпочтения) */
+  notes?: string;
   createdAt: string;
 }
 
@@ -22,6 +24,8 @@ export interface Service {
   maxPrice: number;
   minMinutes: number;
   maxMinutes: number;
+  /** Через сколько дней напоминать о повторном визите (по умолчанию 21) */
+  repeatDays?: number;
   archived: boolean;
 }
 
@@ -140,6 +144,14 @@ export class PlannerDb extends Dexie {
             }
           });
       });
+    // v3: пожелания клиента (notes) и интервал повтора у услуги (repeatDays)
+    this.version(3).stores({
+      clients: 'id, name, phoneDigits',
+      services: 'id, name, archived',
+      workingDays: 'weekday',
+      closedPeriods: 'id, start, end',
+      visits: 'id, start, clientId, status',
+    });
   }
 }
 

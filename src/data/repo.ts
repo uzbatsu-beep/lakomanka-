@@ -69,17 +69,51 @@ export async function updateService(
 
 // ---------- Клиенты ----------
 
-export async function addClient(name: string, phone: string, db: PlannerDb = defaultDb): Promise<Client> {
+export async function addClient(
+  name: string,
+  phone: string,
+  dbOrNotes: PlannerDb | string | undefined = defaultDb,
+  maybeDb: PlannerDb = defaultDb,
+): Promise<Client> {
+  const isNotes = typeof dbOrNotes === 'string' || dbOrNotes === undefined;
+  const notes = isNotes ? dbOrNotes?.trim() || undefined : undefined;
+  const db = isNotes ? maybeDb : dbOrNotes;
+
   if (!name.trim()) throw new ValidationError('Укажите имя клиента');
   const client: Client = {
     id: newId(),
     name: name.trim(),
     phone: phone.trim(),
     phoneDigits: phoneDigits(phone),
+    notes,
     createdAt: now(),
   };
   await db.clients.add(client);
   return client;
+}
+
+export async function updateClient(
+  id: string,
+  patch: { name: string; phone: string; notes?: string },
+  db: PlannerDb = defaultDb,
+): Promise<Client> {
+  if (!patch.name.trim()) throw new ValidationError('Укажите имя клиента');
+  const existing = await db.clients.get(id);
+  if (!existing) throw new ValidationError('Клиент не найден');
+  const updated: Client = {
+    ...existing,
+    name: patch.name.trim(),
+    phone: patch.phone.trim(),
+    phoneDigits: phoneDigits(patch.phone),
+    notes: patch.notes?.trim() || undefined,
+  };
+  await db.clients.put(updated);
+  return updated;
+}
+
+export async function allClients(db: PlannerDb = defaultDb): Promise<Client[]> {
+  const all = await db.clients.toArray();
+  return all.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }
 
 export async function searchClients(query: string, limit = 20, db: PlannerDb = defaultDb): Promise<Client[]> {
@@ -88,6 +122,12 @@ export async function searchClients(query: string, limit = 20, db: PlannerDb = d
     .filter((c) => matchesClient(c, query))
     .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
     .slice(0, limit);
+}
+
+/** История посещений клиента: от новых к старым */
+export async function visitsByClient(clientId: string, db: PlannerDb = defaultDb): Promise<Visit[]> {
+  const list = await db.visits.where('clientId').equals(clientId).sortBy('start');
+  return list.reverse();
 }
 
 // ---------- Рабочий график и закрытые интервалы ----------

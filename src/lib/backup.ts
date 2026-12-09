@@ -22,7 +22,7 @@ export interface BackupData {
 
 export interface BackupPayload {
   app: 'lakomanka';
-  schemaVersion: 2;
+  schemaVersion: 2 | 3;
   exportedAt: string;
   data: BackupData;
 }
@@ -50,7 +50,7 @@ export async function exportBackup(db: PlannerDb = defaultDb): Promise<BackupPay
 
   return {
     app: 'lakomanka',
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt: new Date().toISOString(),
     data,
   };
@@ -69,7 +69,7 @@ export function parseBackup(raw: string): BackupPayload {
   }
 
   const obj = parsed as Record<string, unknown>;
-  if (obj.app !== 'lakomanka' || obj.schemaVersion !== 2) {
+  if (obj.app !== 'lakomanka' || (obj.schemaVersion !== 2 && obj.schemaVersion !== 3)) {
     throw new Error('Этот файл не является резервной копией Лакоманки');
   }
 

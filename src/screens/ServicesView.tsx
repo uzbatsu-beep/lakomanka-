@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Service } from '../db';
 import { ValidationError, activeServices, addService, archiveService, updateService } from '../data/repo';
 import { formatMoneyRange, formatRange } from '../lib/time';
+import { DEFAULT_REPEAT_DAYS } from '../lib/visit';
 
 const toInt = (s: string) => (s.trim() === '' ? NaN : Number(s));
 
@@ -14,6 +15,7 @@ export function ServicesView() {
   const [maxPrice, setMaxPrice] = useState('');
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
+  const [repeatDays, setRepeatDays] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const resetForm = () => {
@@ -23,6 +25,7 @@ export function ServicesView() {
     setMaxPrice('');
     setMin('');
     setMax('');
+    setRepeatDays('');
     setError(null);
   };
 
@@ -33,6 +36,7 @@ export function ServicesView() {
     setMaxPrice(s.maxPrice === s.minPrice ? '' : String(s.maxPrice));
     setMin(String(s.minMinutes));
     setMax(s.maxMinutes === s.minMinutes ? '' : String(s.maxMinutes));
+    setRepeatDays(s.repeatDays ? String(s.repeatDays) : '');
     setError(null);
   };
 
@@ -47,6 +51,7 @@ export function ServicesView() {
         maxPrice: maxPrice.trim() === '' ? priceFrom : toInt(maxPrice),
         minMinutes: minutes,
         maxMinutes: max.trim() === '' ? minutes : toInt(max),
+        repeatDays: repeatDays.trim() === '' ? undefined : toInt(repeatDays),
       };
       if (editingId) {
         await updateService(editingId, draft);
@@ -133,6 +138,15 @@ export function ServicesView() {
             <input inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} placeholder="как «от»" />
           </label>
         </div>
+        <label>
+          Повторный визит через, дн.
+          <input
+            inputMode="numeric"
+            value={repeatDays}
+            onChange={(e) => setRepeatDays(e.target.value)}
+            placeholder={String(DEFAULT_REPEAT_DAYS)}
+          />
+        </label>
         {error && <p className="error">{error}</p>}
         <div className="row">
           <button type="submit" className="btn btn--primary grow">

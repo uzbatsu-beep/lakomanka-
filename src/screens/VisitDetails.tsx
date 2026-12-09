@@ -18,10 +18,11 @@ interface Props {
   onClose: () => void;
   onEdit: (visit: Visit, client?: Client) => void;
   onRepeat: (visit: Visit, client: Client) => void;
+  onOpenClient: (clientId: string) => void;
   onCancelled: () => void;
 }
 
-export function VisitDetails({ visit, onClose, onEdit, onRepeat, onCancelled }: Props) {
+export function VisitDetails({ visit, onClose, onEdit, onRepeat, onOpenClient, onCancelled }: Props) {
   const client = useLiveQuery(() => db.clients.get(visit.clientId), [visit.clientId]);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -49,12 +50,19 @@ export function VisitDetails({ visit, onClose, onEdit, onRepeat, onCancelled }: 
         </p>
 
         <section>
-          <h3>{client?.name ?? '…'}</h3>
+          <button
+            type="button"
+            className="client-heading-btn"
+            onClick={() => onOpenClient(visit.clientId)}
+          >
+            <h3>{client?.name ?? '…'} ›</h3>
+          </button>
           {client?.phone && (
             <a className="link-btn" href={`tel:${client.phoneDigits}`}>
               {client.phone}
             </a>
           )}
+          {client?.notes && <p className="client-note-inline">{client.notes}</p>}
         </section>
 
         <ul className="plain-list">
