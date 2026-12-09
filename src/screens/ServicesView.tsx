@@ -1,8 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Service } from '../db';
 import { ValidationError, activeServices, addService, archiveService, updateService } from '../data/repo';
-import { isStoragePersistent } from '../lib/storage';
 import { formatMoneyRange, formatRange } from '../lib/time';
 
 const toInt = (s: string) => (s.trim() === '' ? NaN : Number(s));
@@ -16,11 +15,6 @@ export function ServicesView() {
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [persistent, setPersistent] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    isStoragePersistent().then(setPersistent);
-  }, []);
 
   const resetForm = () => {
     setEditingId(null);
@@ -151,10 +145,6 @@ export function ServicesView() {
           )}
         </div>
       </form>
-
-      <p className="hint">
-        Хранилище: {persistent === null ? '…' : persistent ? 'постоянное' : 'может быть очищено браузером'}
-      </p>
     </section>
   );
 }

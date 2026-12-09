@@ -1,7 +1,10 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import type { Client, Visit } from './db';
+import { db, type Client, type Visit } from './db';
+import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
 import { addDays, datePart, timePart, today } from './lib/time';
+import { BackupView } from './screens/BackupView';
 import { DayView } from './screens/DayView';
 import { ScheduleView } from './screens/ScheduleView';
 import { ServicesView } from './screens/ServicesView';
@@ -9,7 +12,7 @@ import { VisitDetails } from './screens/VisitDetails';
 import { VisitForm } from './screens/VisitForm';
 import { WeekView } from './screens/WeekView';
 
-type Tab = 'calendar' | 'schedule' | 'services';
+type Tab = 'calendar' | 'schedule' | 'services' | 'backup';
 type CalendarMode = 'day' | 'week';
 type Overlay =
   | { kind: 'newVisit'; date: string; time?: string; client?: Client }
@@ -22,10 +25,19 @@ export function App() {
   const [calendarMode, setCalendarMode] = useState<CalendarMode>('day');
   const [date, setDate] = useState(today());
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => getLastBackupAt());
+  const [reminderDismissed, setReminderDismissed] = useState(false);
+  const hasData = useLiveQuery(async () => {
+    const [s, c, v] = await Promise.all([db.services.count(), db.clients.count(), db.visits.count()]);
+    return s + c + v > 0;
+  }, []);
   const {
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW();
+
+  const backupOverdue = isBackupOverdue(lastBackupAt, Boolean(hasData));
+  const backupDays = daysSinceBackup(lastBackupAt);
 
   const openDay = (targetDate: string) => {
     setDate(targetDate);
@@ -38,6 +50,23 @@ export function App() {
       <main className="app__main">
         {tab === 'calendar' && (
           <>
+            {backupOverdue && !reminderDismissed && (
+              <div className="notice notice--warn backup-banner" role="status">
+                <span>
+                  {backupDays === null
+                    ? 'Сохраните первую резервную копию на Google Диск.'
+                    : `Копия не сохранялась ${backupDays} дн.`}
+                </span>
+                <div className="backup-banner__actions">
+                  <button type="button" className="link-btn" onClick={() => setTab('backup')}>
+                    Сохранить
+                  </button>
+                  <button type="button" className="link-btn" onClick={() => setReminderDismissed(true)}>
+                    Позже
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="segmented segmented--top" role="tablist" aria-label="Режим календаря">
               <button
                 type="button"
@@ -76,6 +105,7 @@ export function App() {
         )}
         {tab === 'schedule' && <ScheduleView onOpenDate={openDay} />}
         {tab === 'services' && <ServicesView />}
+        {tab === 'backup' && <BackupView lastBackupAt={lastBackupAt} onBackupSaved={setLastBackupAt} />}
       </main>
 
       <nav className="tabs">
@@ -87,6 +117,9 @@ export function App() {
         </button>
         <button type="button" aria-current={tab === 'services'} onClick={() => setTab('services')}>
           Услуги
+        </button>
+        <button type="button" aria-current={tab === 'backup'} onClick={() => setTab('backup')}>
+          Копия{backupOverdue ? ' •' : ''}
         </button>
       </nav>
 

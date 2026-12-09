@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { saveWorkingDay } from './data/repo';
 import { db } from './db';
+import { exportBackup } from './lib/backup';
 import { today, weekdayOf } from './lib/time';
 
 vi.mock('virtual:pwa-register/react', () => ({
@@ -18,6 +19,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   cleanup();
+  localStorage.clear();
   await db.delete();
   await db.open();
 });
@@ -254,5 +256,39 @@ describe('DEV-04 в интерфейсе', () => {
 
     await screen.findByText('Отменённые (1)');
     expect(screen.getByText('Отменена')).toBeTruthy();
+  });
+});
+
+describe('DEV-05 в интерфейсе', () => {
+  it('QA-09: показывает напоминание о копии, восстанавливает данные из файла после очистки', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Добавляем услугу — должно появиться напоминание о первой копии
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await addService(user, 'Педикюр', '2000', '2500', '90', '120');
+
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    await screen.findByText(/Сохраните первую резервную копию/);
+
+    // Формируем файл копии и очищаем БД (имитация удаления данных Chrome)
+    const backup = await exportBackup();
+    const file = new File([JSON.stringify(backup)], 'test.lakomanka-backup.json', {
+      type: 'application/json',
+    });
+    await db.delete();
+    await db.open();
+
+    // Восстанавливаем через экран «Копия»
+    await user.click(screen.getByRole('button', { name: /Копия/ }));
+    const fileInput = screen.getByLabelText('Выбрать файл резервной копии');
+    await user.upload(fileInput, file);
+    await screen.findByText(/В файле: услуг — 1/);
+    await user.click(screen.getByRole('button', { name: 'Восстановить' }));
+    await screen.findByText(/Восстановлено: услуг — 1/);
+
+    // Услуга снова в каталоге
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await screen.findByText('Педикюр');
   });
 });
