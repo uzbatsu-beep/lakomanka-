@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import {
   addClient,
+  addMaterial,
   addService as addServiceRepo,
   createVisit,
   recordVisitPayment,
@@ -342,6 +343,7 @@ describe('DEV-06 в интерфейсе', () => {
     const form = screen.getByRole('dialog', { name: 'Новая запись' });
     await user.click(await within(form).findByRole('checkbox', { name: /Маникюр/ }));
     await user.click(within(form).getByRole('button', { name: 'Сохранить запись' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     // В деталях визита видны пожелания и ссылка на карточку клиента с историей
     await user.click(await screen.findByRole('button', { name: /Светлана/ }));
@@ -620,5 +622,49 @@ describe('DEV-13 в интерфейсе', () => {
     // «Маникюр» — в 2 записях (100%, 3 000 ₽), «Дизайн» — в 1 записи (50%, 300 ₽)
     expect(screen.getByText(/2 зап\. · 100% · 3\s000 ₽/)).toBeTruthy();
     expect(screen.getByText(/1 зап\. · 50% · 300 ₽/)).toBeTruthy();
+  });
+});
+
+describe('DEV-14 в интерфейсе', () => {
+  it('сохраняет закреплённую инструкцию мастера и находит данные через общий поиск с переходом в карточку', async () => {
+    await addClient('Вероника', '+7 900 888-77-66', 'Аллергия на кислотный праймер');
+    await addMaterial({ name: 'Крафт-пакеты 100×200', unit: 'уп.', quantity: 4, minQuantity: 1 });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Открываем «Заметки» из верхней панели и создаём закреплённую инструкцию
+    await user.click(screen.getByRole('button', { name: 'Заметки' }));
+    await user.click(screen.getByRole('button', { name: '+ Новая' }));
+    await user.type(screen.getByLabelText('Заголовок'), 'Регламент сухожара');
+    await user.type(
+      screen.getByLabelText('Текст заметки или инструкции'),
+      'Крафт-пакеты держать 60 мин при 180 °C',
+    );
+    await user.click(screen.getByRole('checkbox', { name: 'Закрепить наверху списка' }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить заметку' }));
+
+    await screen.findByText('Регламент сухожара');
+    expect(screen.getByText('Закреплено')).toBeTruthy();
+
+    // Открываем общий поиск с любого экрана и ищем «крафт» → находит и заметку, и материал
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    await user.click(screen.getByRole('button', { name: 'Поиск' }));
+
+    const searchDialog = screen.getByRole('dialog', { name: 'Поиск' });
+    const searchInput = within(searchDialog).getByLabelText('Поиск по всем данным');
+    await user.type(searchInput, 'крафт');
+
+    await within(searchDialog).findByText('Заметки и инструкции (1)');
+    await within(searchDialog).findByText('Материалы (1)');
+
+    // Ищем по тексту из пожеланий клиента («праймер») и переходим в её карточку
+    await user.clear(searchInput);
+    await user.type(searchInput, 'праймер');
+    const clientHit = await within(searchDialog).findByRole('button', { name: /Вероника/ });
+    await user.click(clientHit);
+
+    const clientCard = await screen.findByRole('dialog', { name: 'Карточка клиента' });
+    await within(clientCard).findByText('Аллергия на кислотный праймер');
   });
 });

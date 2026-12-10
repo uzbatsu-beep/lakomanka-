@@ -3,6 +3,7 @@ import {
   type Client,
   type ClosedPeriod,
   type Expense,
+  type MasterNote,
   type Material,
   type MessageTemplate,
   type PlannerDb,
@@ -24,11 +25,12 @@ export interface BackupData {
   messageTemplates?: MessageTemplate[];
   materials?: Material[];
   expenses?: Expense[];
+  notes?: MasterNote[];
 }
 
 export interface BackupPayload {
   app: 'lakomanka';
-  schemaVersion: 2 | 3 | 4 | 5 | 6;
+  schemaVersion: 2 | 3 | 4 | 5 | 6 | 7;
   exportedAt: string;
   data: BackupData;
 }
@@ -53,6 +55,7 @@ export async function exportBackup(db: PlannerDb = defaultDb): Promise<BackupPay
       db.messageTemplates,
       db.materials,
       db.expenses,
+      db.notes,
     ],
     async () => ({
       clients: await db.clients.toArray(),
@@ -63,12 +66,13 @@ export async function exportBackup(db: PlannerDb = defaultDb): Promise<BackupPay
       messageTemplates: await db.messageTemplates.toArray(),
       materials: await db.materials.toArray(),
       expenses: await db.expenses.toArray(),
+      notes: await db.notes.toArray(),
     }),
   );
 
   return {
     app: 'lakomanka',
-    schemaVersion: 6,
+    schemaVersion: 7,
     exportedAt: new Date().toISOString(),
     data,
   };
@@ -89,11 +93,9 @@ export function parseBackup(raw: string): BackupPayload {
   const obj = parsed as Record<string, unknown>;
   if (
     obj.app !== 'lakomanka' ||
-    (obj.schemaVersion !== 2 &&
-      obj.schemaVersion !== 3 &&
-      obj.schemaVersion !== 4 &&
-      obj.schemaVersion !== 5 &&
-      obj.schemaVersion !== 6)
+    typeof obj.schemaVersion !== 'number' ||
+    obj.schemaVersion < 2 ||
+    obj.schemaVersion > 7
   ) {
     throw new Error('Этот файл не является резервной копией Лакоманки');
   }
@@ -126,6 +128,7 @@ export async function restoreBackup(
     messageTemplates = [],
     materials = [],
     expenses = [],
+    notes = [],
   } = payload.data;
 
   await db.transaction(
@@ -139,6 +142,7 @@ export async function restoreBackup(
       db.messageTemplates,
       db.materials,
       db.expenses,
+      db.notes,
     ],
     async () => {
       await Promise.all([
@@ -150,6 +154,7 @@ export async function restoreBackup(
         db.messageTemplates.clear(),
         db.materials.clear(),
         db.expenses.clear(),
+        db.notes.clear(),
       ]);
       if (clients.length > 0) await db.clients.bulkAdd(clients);
       if (services.length > 0) await db.services.bulkAdd(services);
@@ -159,6 +164,7 @@ export async function restoreBackup(
       if (messageTemplates.length > 0) await db.messageTemplates.bulkAdd(messageTemplates);
       if (materials.length > 0) await db.materials.bulkAdd(materials);
       if (expenses.length > 0) await db.expenses.bulkAdd(expenses);
+      if (notes.length > 0) await db.notes.bulkAdd(notes);
     },
   );
 

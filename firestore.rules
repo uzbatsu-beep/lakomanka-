@@ -105,6 +105,16 @@ rules_version = '2';
 //   - quantityAdded: int (optional, 1..1000000)
 //   - note: string (optional, 0..500 chars)
 //
+// Subcollection: /users/{uid}/notes/{noteId}
+// Document ID: noteId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == noteId, 1..128 chars)
+//   - title: string (required, 1..200 chars)
+//   - content: string (required, 0..5000 chars)
+//   - pinned: bool (required)
+//   - createdAt: string (required, immutable, YYYY-MM-DDTHH:mm or ISO 8601)
+//   - updatedAt: string (required, YYYY-MM-DDTHH:mm or ISO 8601)
+//
 // Note on date/datetime strings: Lakomanka is an offline-first PWA that syncs
 // local Dexie records created offline; timestamps are stored as local strings
 // and validated for strict format and length bounds.
@@ -315,6 +325,18 @@ service cloud.firestore {
         isValidOptionalString('note', 0, 500);
     }
 
+    function isValidNote(data, noteId) {
+      return hasRequiredFields(['id', 'title', 'content', 'pinned', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['id', 'title', 'content', 'pinned', 'createdAt', 'updatedAt']) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == noteId &&
+        isStringOfLength(data.title, 1, 200) &&
+        isStringOfLength(data.content, 0, 5000) &&
+        data.pinned is bool &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
     // ===========================================================
     // Collection Rules (strictly isolated per /users/{uid}/)
     // ===========================================================
@@ -398,6 +420,15 @@ service cloud.firestore {
         allow create: if isOwner(uid) && isValidExpense(request.resource.data, expenseId);
         allow update: if isOwner(uid) &&
           isValidExpense(request.resource.data, expenseId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /notes/{noteId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidNote(request.resource.data, noteId);
+        allow update: if isOwner(uid) &&
+          isValidNote(request.resource.data, noteId) &&
           areImmutableFieldsUnchanged(['id', 'createdAt']);
         allow delete: if isOwner(uid);
       }

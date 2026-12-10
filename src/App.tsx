@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { db, type Client, type TemplateKind, type Visit } from './db';
 import { MessageComposer } from './components/MessageComposer';
+import { SearchSheet } from './components/SearchSheet';
 import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
 import { findLowStockMaterials } from './lib/finance';
 import { firestore, signInWithGoogle, signOutGoogle, subscribeAuth } from './lib/firebase';
@@ -14,7 +15,8 @@ import { BackupView } from './screens/BackupView';
 import { ClientDetails } from './screens/ClientDetails';
 import { ClientsView } from './screens/ClientsView';
 import { DayView } from './screens/DayView';
-import { FinanceView } from './screens/FinanceView';
+import { FinanceView, type FinanceMode } from './screens/FinanceView';
+import { NotesView } from './screens/NotesView';
 import { RemindersView } from './screens/RemindersView';
 import { ScheduleView } from './screens/ScheduleView';
 import { ServicesView } from './screens/ServicesView';
@@ -22,7 +24,7 @@ import { VisitDetails } from './screens/VisitDetails';
 import { VisitForm } from './screens/VisitForm';
 import { WeekView } from './screens/WeekView';
 
-type Tab = 'calendar' | 'clients' | 'finance' | 'schedule' | 'services' | 'backup';
+type Tab = 'calendar' | 'clients' | 'finance' | 'schedule' | 'services' | 'backup' | 'notes';
 type CalendarMode = 'day' | 'week' | 'reminders';
 type Overlay =
   | { kind: 'newVisit'; date: string; time?: string; client?: Client }
@@ -30,10 +32,13 @@ type Overlay =
   | { kind: 'visit'; visit: Visit }
   | { kind: 'client'; clientId: string }
   | { kind: 'message'; client?: Client; visit?: Visit; initialKind?: TemplateKind }
+  | { kind: 'search' }
   | null;
 
 export function App() {
   const [tab, setTab] = useState<Tab>('calendar');
+  const [financeMode, setFinanceMode] = useState<FinanceMode | undefined>(undefined);
+  const [focusedNoteId, setFocusedNoteId] = useState<string | undefined>(undefined);
   const [calendarMode, setCalendarMode] = useState<CalendarMode>('day');
   const [date, setDate] = useState(today());
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -85,6 +90,30 @@ export function App() {
 
   return (
     <div className="app">
+      <header className="topbar">
+        <span className="topbar__brand">Лакоманка</span>
+        <div className="topbar__actions">
+          <button
+            type="button"
+            className={tab === 'notes' ? 'pill pill--active' : 'pill'}
+            aria-current={tab === 'notes'}
+            onClick={() => {
+              setFocusedNoteId(undefined);
+              setTab((prev) => (prev === 'notes' ? 'calendar' : 'notes'));
+            }}
+          >
+            Заметки
+          </button>
+          <button
+            type="button"
+            className="pill"
+            onClick={() => setOverlay({ kind: 'search' })}
+          >
+            Поиск
+          </button>
+        </div>
+      </header>
+
       <main className="app__main">
         {tab === 'calendar' && (
           <>
@@ -162,10 +191,12 @@ export function App() {
         )}
         {tab === 'finance' && (
           <FinanceView
+            initialMode={financeMode}
             onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
             onOpenDay={openDay}
           />
         )}
+        {tab === 'notes' && <NotesView focusedNoteId={focusedNoteId} />}
         {tab === 'schedule' && <ScheduleView onOpenDate={openDay} />}
         {tab === 'services' && <ServicesView />}
         {tab === 'backup' && (
@@ -187,7 +218,14 @@ export function App() {
         <button type="button" aria-current={tab === 'clients'} onClick={() => setTab('clients')}>
           Клиенты
         </button>
-        <button type="button" aria-current={tab === 'finance'} onClick={() => setTab('finance')}>
+        <button
+          type="button"
+          aria-current={tab === 'finance'}
+          onClick={() => {
+            setFinanceMode(undefined);
+            setTab('finance');
+          }}
+        >
           Деньги{lowStockCount ? ' •' : ''}
         </button>
         <button type="button" aria-current={tab === 'schedule'} onClick={() => setTab('schedule')}>
@@ -264,6 +302,27 @@ export function App() {
           visit={overlay.visit}
           initialKind={overlay.initialKind}
           onClose={() => setOverlay(null)}
+        />
+      )}
+      {overlay?.kind === 'search' && (
+        <SearchSheet
+          onClose={() => setOverlay(null)}
+          onOpenClient={(clientId) => setOverlay({ kind: 'client', clientId })}
+          onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
+          onOpenNote={(noteId) => {
+            setFocusedNoteId(noteId);
+            setTab('notes');
+            setOverlay(null);
+          }}
+          onGoToServices={() => {
+            setTab('services');
+            setOverlay(null);
+          }}
+          onGoToFinance={(mode) => {
+            setFinanceMode(mode);
+            setTab('finance');
+            setOverlay(null);
+          }}
         />
       )}
 

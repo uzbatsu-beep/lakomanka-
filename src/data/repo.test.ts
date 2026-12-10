@@ -10,17 +10,22 @@ import {
   addClosedPeriod,
   addExpense,
   addMaterial,
+  addNote,
   addService,
   adjustMaterialQuantity,
+  allNotes,
   cancelVisit,
   clearVisitPayment,
   createVisit,
   deleteExpense,
+  deleteNote,
   findAffectedVisits,
   recordVisitPayment,
   saveWorkingDay,
   searchClients,
+  toggleNotePinned,
   updateClient,
+  updateNote,
   updateService,
   updateVisit,
   visitsByClient,
@@ -277,5 +282,19 @@ describe('repo', () => {
     await deleteExpense(expense.id, db);
     expect((await db.materials.get(base.id))?.quantity).toBe(0);
     expect(await db.expenses.count()).toBe(0);
+  });
+
+  it('DEV-14: создаёт, редактирует, закрепляет и удаляет личные заметки и инструкции', async () => {
+    const n1 = await addNote({ title: 'Идеи дизайна', content: 'Френч + втирка' }, db);
+    const n2 = await addNote({ title: 'Стерилизация', content: '180 °C — 60 минут', pinned: false }, db);
+
+    await toggleNotePinned(n2.id, db);
+    await updateNote(n1.id, { title: 'Идеи дизайна 2027', content: 'Френч + хромовая втирка' }, db);
+
+    const list = await allNotes(db);
+    expect(list.map((n) => n.title)).toEqual(['Стерилизация', 'Идеи дизайна 2027']);
+
+    await deleteNote(n1.id, db);
+    expect((await allNotes(db)).map((n) => n.id)).toEqual([n2.id]);
   });
 });

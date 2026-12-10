@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { db, type Material, type Visit } from '../db';
 import {
   ValidationError,
@@ -37,17 +37,21 @@ import {
 } from '../lib/time';
 import { visitEnd } from '../lib/visit';
 
+export type FinanceMode = 'income' | 'expenses' | 'materials' | 'overview';
+
 interface Props {
+  initialMode?: FinanceMode;
   onOpenVisit: (visit: Visit) => void;
   onOpenDay: (date: string) => void;
 }
 
-type FinanceMode = 'income' | 'expenses' | 'materials' | 'overview';
-
 const toInt = (s: string) => (s.trim() === '' ? NaN : Number(s));
 
-export function FinanceView({ onOpenVisit, onOpenDay }: Props) {
-  const [mode, setMode] = useState<FinanceMode>('income');
+export function FinanceView({ initialMode, onOpenVisit, onOpenDay }: Props) {
+  const [mode, setMode] = useState<FinanceMode>(initialMode ?? 'income');
+  useEffect(() => {
+    if (initialMode) setMode(initialMode);
+  }, [initialMode]);
   const [selectedDate, setSelectedDate] = useState(today());
   const [selectedMonth, setSelectedMonth] = useState(monthPart(today()));
   const [popularScope, setPopularScope] = useState<'month' | 'all'>('month');

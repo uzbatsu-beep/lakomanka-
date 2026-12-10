@@ -27,6 +27,7 @@ const COLLECTIONS = [
   'messageTemplates',
   'materials',
   'expenses',
+  'notes',
 ] as const;
 
 type CollectionName = (typeof COLLECTIONS)[number];
@@ -192,6 +193,7 @@ export function startCloudSync(
               db.messageTemplates,
               db.materials,
               db.expenses,
+              db.notes,
             ],
             async () => {
               for (let i = 0; i < COLLECTIONS.length; i++) {

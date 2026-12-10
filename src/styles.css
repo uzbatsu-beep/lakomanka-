@@ -111,7 +111,27 @@ legend {
 }
 
 .app__main {
-  padding: 16px 16px calc(var(--tabs-h) + 88px + env(safe-area-inset-bottom));
+  padding: 12px 16px calc(var(--tabs-h) + 88px + env(safe-area-inset-bottom));
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar__brand {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.topbar__actions {
+  display: flex;
+  gap: 8px;
 }
 
 .screen {
@@ -1008,4 +1028,41 @@ legend {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* ---------- Заметки и общий поиск ---------- */
+
+.note-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.note-card--pinned {
+  border-left: 4px solid var(--accent);
+}
+
+.note-card--focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.note-pin-badge {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.search-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

@@ -5,6 +5,7 @@ import {
   type ClosedKind,
   type ClosedPeriod,
   type Expense,
+  type MasterNote,
   type Material,
   type PlannerDb,
   type PriceAdjustment,
@@ -541,5 +542,82 @@ export async function deleteExpense(id: string, db: PlannerDb = defaultDb): Prom
       }
     }
     await db.expenses.delete(id);
+  });
+}
+
+// ---------- Заметки и инструкции мастера ----------
+
+export interface NoteDraft {
+  title: string;
+  content: string;
+  pinned?: boolean;
+}
+
+function validateNote(draft: NoteDraft): void {
+  if (!draft.title.trim()) throw new ValidationError('Укажите заголовок заметки');
+  if (draft.title.trim().length > 200) {
+    throw new ValidationError('Заголовок не должен превышать 200 символов');
+  }
+  if (draft.content.length > 5000) {
+    throw new ValidationError('Текст заметки не должен превышать 5 000 символов');
+  }
+}
+
+export async function addNote(draft: NoteDraft, db: PlannerDb = defaultDb): Promise<MasterNote> {
+  validateNote(draft);
+  const timestamp = now();
+  const note: MasterNote = {
+    id: newId(),
+    title: draft.title.trim(),
+    content: draft.content.trim(),
+    pinned: Boolean(draft.pinned),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+  await db.notes.add(note);
+  return note;
+}
+
+export async function updateNote(
+  id: string,
+  draft: NoteDraft,
+  db: PlannerDb = defaultDb,
+): Promise<MasterNote> {
+  validateNote(draft);
+  const existing = await db.notes.get(id);
+  if (!existing) throw new ValidationError('Заметка не найдена');
+  const updated: MasterNote = {
+    ...existing,
+    title: draft.title.trim(),
+    content: draft.content.trim(),
+    pinned: draft.pinned !== undefined ? draft.pinned : existing.pinned,
+    updatedAt: now(),
+  };
+  await db.notes.put(updated);
+  return updated;
+}
+
+export async function toggleNotePinned(id: string, db: PlannerDb = defaultDb): Promise<MasterNote> {
+  const existing = await db.notes.get(id);
+  if (!existing) throw new ValidationError('Заметка не найдена');
+  const updated: MasterNote = {
+    ...existing,
+    pinned: !existing.pinned,
+    updatedAt: now(),
+  };
+  await db.notes.put(updated);
+  return updated;
+}
+
+export async function deleteNote(id: string, db: PlannerDb = defaultDb): Promise<void> {
+  await db.notes.delete(id);
+}
+
+/** Все заметки мастера: сначала закреплённые, внутри — по дате обновления (свежие выше) */
+export async function allNotes(db: PlannerDb = defaultDb): Promise<MasterNote[]> {
+  const list = await db.notes.toArray();
+  return list.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return a.updatedAt > b.updatedAt ? -1 : a.updatedAt < b.updatedAt ? 1 : 0;
   });
 }

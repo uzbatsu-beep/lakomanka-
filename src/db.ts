@@ -121,6 +121,15 @@ export interface Expense {
   createdAt: string;
 }
 
+export interface MasterNote {
+  id: string;
+  title: string;
+  content: string;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export class PlannerDb extends Dexie {
   clients!: EntityTable<Client, 'id'>;
   services!: EntityTable<Service, 'id'>;
@@ -130,6 +139,7 @@ export class PlannerDb extends Dexie {
   messageTemplates!: EntityTable<MessageTemplate, 'kind'>;
   materials!: EntityTable<Material, 'id'>;
   expenses!: EntityTable<Expense, 'id'>;
+  notes!: EntityTable<MasterNote, 'id'>;
 
   constructor(name = 'lakomanka') {
     super(name);
@@ -222,6 +232,18 @@ export class PlannerDb extends Dexie {
       messageTemplates: 'kind',
       materials: 'id, name, archived',
       expenses: 'id, date, materialId',
+    });
+    // v7: личные заметки и инструкции мастера
+    this.version(7).stores({
+      clients: 'id, name, phoneDigits',
+      services: 'id, name, archived',
+      workingDays: 'weekday',
+      closedPeriods: 'id, start, end',
+      visits: 'id, start, clientId, status',
+      messageTemplates: 'kind',
+      materials: 'id, name, archived',
+      expenses: 'id, date, materialId',
+      notes: 'id, updatedAt',
     });
   }
 }
