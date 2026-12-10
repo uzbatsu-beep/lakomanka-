@@ -1,0 +1,328 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Lakomanka Nail-Master Planner PWA
+// ===============================================================
+//
+// Strict per-user isolation under /users/{uid}/.
+// Each authenticated Google user owns only their own branch.
+// No cross-user or unauthenticated access is permitted.
+//
+// Subcollection: /users/{uid}/clients/{clientId}
+// Document ID: clientId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == clientId, 1..128 chars)
+//   - name: string (required, 1..200 chars)
+//   - phone: string (required, 0..50 chars)
+//   - phoneDigits: string (required, 0..30 chars)
+//   - createdAt: string (required, immutable, YYYY-MM-DDTHH:mm or ISO 8601)
+//   - notes: string (optional, 0..2000 chars)
+//
+// Subcollection: /users/{uid}/services/{serviceId}
+// Document ID: serviceId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == serviceId, 1..128 chars)
+//   - name: string (required, 1..200 chars)
+//   - minPrice: int (required, 0..10000000)
+//   - maxPrice: int (required, minPrice..10000000)
+//   - minMinutes: int (required, 1..1440)
+//   - maxMinutes: int (required, minMinutes..1440)
+//   - archived: bool (required)
+//   - repeatDays: int (optional, 1..365)
+//
+// Subcollection: /users/{uid}/workingDays/{weekdayId}
+// Document ID: weekdayId ('0'..'6', matches string(weekday))
+// Fields:
+//   - weekday: int (required, immutable, 0..6)
+//   - isWorking: bool (required)
+//   - start: string (required, 'HH:mm', 5 chars)
+//   - end: string (required, 'HH:mm', 5 chars)
+//
+// Subcollection: /users/{uid}/closedPeriods/{periodId}
+// Document ID: periodId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == periodId, 1..128 chars)
+//   - kind: string (required, 'break' | 'dayoff' | 'vacation')
+//   - start: string (required, YYYY-MM-DDTHH:mm or ISO 8601)
+//   - end: string (required, YYYY-MM-DDTHH:mm or ISO 8601, > start)
+//   - note: string (optional, 0..500 chars)
+//
+// Subcollection: /users/{uid}/visits/{visitId}
+// Document ID: visitId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == visitId, 1..128 chars)
+//   - clientId: string (required, 1..128 chars)
+//   - start: string (required, YYYY-MM-DDTHH:mm or ISO 8601)
+//   - durationMinutes: int (required, 1..1440)
+//   - status: string (required, 'planned' | 'cancelled')
+//   - services: list (required, 1..50 items)
+//   - minBasePrice: int (required, 0..10000000)
+//   - maxBasePrice: int (required, minBasePrice..10000000)
+//   - agreedMinPrice: int (required, 0..10000000)
+//   - agreedMaxPrice: int (required, agreedMinPrice..10000000)
+//   - adjustment: map (required, {kind:'none'} | {kind:'discount', amount:int} | {kind:'custom', total:int})
+//   - createdAt: string (required, immutable, YYYY-MM-DDTHH:mm or ISO 8601)
+//   - updatedAt: string (required, YYYY-MM-DDTHH:mm or ISO 8601)
+//
+// Subcollection: /users/{uid}/messageTemplates/{kind}
+// Document ID: kind ('confirm' | 'reminder' | 'reschedule' | 'cancel' | 'repeat')
+// Fields:
+//   - kind: string (required, immutable, == doc ID)
+//   - text: string (required, 1..2000 chars)
+//
+// Subcollection: /users/{uid}/photos/{photoId}
+// Document ID: photoId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == photoId, 1..128 chars)
+//   - clientId: string (required, 1..128 chars)
+//   - visitId: string (required, 1..128 chars)
+//   - dataUrl: string (required, 1..400000 chars)
+//   - createdAt: string (required, immutable, YYYY-MM-DDTHH:mm or ISO 8601)
+//   - caption: string (optional, 0..500 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===========================================================
+    // Helper Functions
+    // ===========================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStringOfLength(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        isStringOfLength(request.resource.data[field], minLen, maxLen);
+    }
+
+    // Matches local 'YYYY-MM-DDTHH:mm' and ISO 8601 timestamps
+    function isValidDateTime(val) {
+      return val is string &&
+        val.size() >= 16 &&
+        val.size() <= 40 &&
+        val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})?)?$');
+    }
+
+    // Matches 'HH:mm'
+    function isValidTime(val) {
+      return val is string &&
+        val.size() == 5 &&
+        val.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isValidPrice(val) {
+      return val is int && val >= 0 && val <= 10000000;
+    }
+
+    // ===========================================================
+    // Domain Validators (used in both create and update)
+    // ===========================================================
+
+    function isValidClient(data, clientId) {
+      return hasRequiredFields(['id', 'name', 'phone', 'phoneDigits', 'createdAt']) &&
+        hasOnlyAllowedFields(['id', 'name', 'phone', 'phoneDigits', 'createdAt', 'notes']) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == clientId &&
+        isStringOfLength(data.name, 1, 200) &&
+        isStringOfLength(data.phone, 0, 50) &&
+        isStringOfLength(data.phoneDigits, 0, 30) &&
+        isValidDateTime(data.createdAt) &&
+        isValidOptionalString('notes', 0, 2000);
+    }
+
+    function isValidService(data, serviceId) {
+      return hasRequiredFields(['id', 'name', 'minPrice', 'maxPrice', 'minMinutes', 'maxMinutes', 'archived']) &&
+        hasOnlyAllowedFields(['id', 'name', 'minPrice', 'maxPrice', 'minMinutes', 'maxMinutes', 'archived', 'repeatDays']) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == serviceId &&
+        isStringOfLength(data.name, 1, 200) &&
+        isValidPrice(data.minPrice) &&
+        isValidPrice(data.maxPrice) &&
+        data.maxPrice >= data.minPrice &&
+        data.minMinutes is int && data.minMinutes > 0 && data.minMinutes <= 1440 &&
+        data.maxMinutes is int && data.maxMinutes >= data.minMinutes && data.maxMinutes <= 1440 &&
+        data.archived is bool &&
+        (!('repeatDays' in data) || (data.repeatDays is int && data.repeatDays > 0 && data.repeatDays <= 365));
+    }
+
+    function isValidWorkingDay(data, weekdayId) {
+      return hasRequiredFields(['weekday', 'isWorking', 'start', 'end']) &&
+        hasOnlyAllowedFields(['weekday', 'isWorking', 'start', 'end']) &&
+        data.weekday is int &&
+        data.weekday >= 0 &&
+        data.weekday <= 6 &&
+        weekdayId == string(data.weekday) &&
+        data.isWorking is bool &&
+        isValidTime(data.start) &&
+        isValidTime(data.end) &&
+        (!data.isWorking || data.start < data.end);
+    }
+
+    function isValidClosedPeriod(data, periodId) {
+      return hasRequiredFields(['id', 'kind', 'start', 'end']) &&
+        hasOnlyAllowedFields(['id', 'kind', 'start', 'end', 'note']) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == periodId &&
+        data.kind in ['break', 'dayoff', 'vacation'] &&
+        isValidDateTime(data.start) &&
+        isValidDateTime(data.end) &&
+        data.start < data.end &&
+        isValidOptionalString('note', 0, 500);
+    }
+
+    function isValidAdjustment(adj) {
+      return adj is map && (
+        (adj.keys().hasAll(['kind']) && adj.keys().hasOnly(['kind']) && adj.kind == 'none') ||
+        (adj.keys().hasAll(['kind', 'amount']) && adj.keys().hasOnly(['kind', 'amount']) && adj.kind == 'discount' && isValidPrice(adj.amount)) ||
+        (adj.keys().hasAll(['kind', 'total']) && adj.keys().hasOnly(['kind', 'total']) && adj.kind == 'custom' && isValidPrice(adj.total))
+      );
+    }
+
+    function isValidVisit(data, visitId) {
+      return hasRequiredFields([
+          'id', 'clientId', 'start', 'durationMinutes', 'status', 'services',
+          'minBasePrice', 'maxBasePrice', 'agreedMinPrice', 'agreedMaxPrice',
+          'adjustment', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'clientId', 'start', 'durationMinutes', 'status', 'services',
+          'minBasePrice', 'maxBasePrice', 'agreedMinPrice', 'agreedMaxPrice',
+          'adjustment', 'createdAt', 'updatedAt'
+        ]) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == visitId &&
+        isStringOfLength(data.clientId, 1, 128) &&
+        isValidDateTime(data.start) &&
+        data.durationMinutes is int && data.durationMinutes > 0 && data.durationMinutes <= 1440 &&
+        data.status in ['planned', 'cancelled'] &&
+        data.services is list && data.services.size() >= 1 && data.services.size() <= 50 &&
+        isValidPrice(data.minBasePrice) &&
+        isValidPrice(data.maxBasePrice) &&
+        data.maxBasePrice >= data.minBasePrice &&
+        isValidPrice(data.agreedMinPrice) &&
+        isValidPrice(data.agreedMaxPrice) &&
+        data.agreedMaxPrice >= data.agreedMinPrice &&
+        isValidAdjustment(data.adjustment) &&
+        isValidDateTime(data.createdAt) &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    function isValidMessageTemplate(data, kind) {
+      return hasRequiredFields(['kind', 'text']) &&
+        hasOnlyAllowedFields(['kind', 'text']) &&
+        data.kind in ['confirm', 'reminder', 'reschedule', 'cancel', 'repeat'] &&
+        data.kind == kind &&
+        isStringOfLength(data.text, 1, 2000);
+    }
+
+    function isValidPhoto(data, photoId) {
+      return hasRequiredFields(['id', 'clientId', 'visitId', 'dataUrl', 'createdAt']) &&
+        hasOnlyAllowedFields(['id', 'clientId', 'visitId', 'dataUrl', 'createdAt', 'caption']) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == photoId &&
+        isStringOfLength(data.clientId, 1, 128) &&
+        isStringOfLength(data.visitId, 1, 128) &&
+        isStringOfLength(data.dataUrl, 1, 400000) &&
+        isValidDateTime(data.createdAt) &&
+        isValidOptionalString('caption', 0, 500);
+    }
+
+    // ===========================================================
+    // Collection Rules (strictly isolated per /users/{uid}/)
+    // ===========================================================
+
+    match /users/{uid} {
+
+      match /clients/{clientId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidClient(request.resource.data, clientId);
+        allow update: if isOwner(uid) &&
+          isValidClient(request.resource.data, clientId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /services/{serviceId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidService(request.resource.data, serviceId);
+        allow update: if isOwner(uid) &&
+          isValidService(request.resource.data, serviceId) &&
+          areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /workingDays/{weekdayId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidWorkingDay(request.resource.data, weekdayId);
+        allow update: if isOwner(uid) &&
+          isValidWorkingDay(request.resource.data, weekdayId) &&
+          areImmutableFieldsUnchanged(['weekday']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /closedPeriods/{periodId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidClosedPeriod(request.resource.data, periodId);
+        allow update: if isOwner(uid) &&
+          isValidClosedPeriod(request.resource.data, periodId) &&
+          areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /visits/{visitId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidVisit(request.resource.data, visitId);
+        allow update: if isOwner(uid) &&
+          isValidVisit(request.resource.data, visitId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /messageTemplates/{kind} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidMessageTemplate(request.resource.data, kind);
+        allow update: if isOwner(uid) &&
+          isValidMessageTemplate(request.resource.data, kind) &&
+          areImmutableFieldsUnchanged(['kind']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /photos/{photoId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidPhoto(request.resource.data, photoId);
+        allow update: if isOwner(uid) &&
+          isValidPhoto(request.resource.data, photoId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

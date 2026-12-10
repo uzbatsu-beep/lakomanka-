@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { db } from '../db';
@@ -13,13 +14,25 @@ import {
   type BackupPayload,
 } from '../lib/backup';
 import { isStoragePersistent } from '../lib/storage';
+import type { SyncState } from '../lib/sync';
 
 interface Props {
   lastBackupAt: string | null;
   onBackupSaved: (iso: string) => void;
+  user: User | null;
+  syncState: SyncState;
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
 }
 
-export function BackupView({ lastBackupAt, onBackupSaved }: Props) {
+export function BackupView({
+  lastBackupAt,
+  onBackupSaved,
+  user,
+  syncState,
+  onSignIn,
+  onSignOut,
+}: Props) {
   const counts = useLiveQuery(async () => {
     const [services, clients, visits] = await Promise.all([
       db.services.count(),
@@ -110,11 +123,96 @@ export function BackupView({ lastBackupAt, onBackupSaved }: Props) {
       })
     : null;
 
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await onSignIn();
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : 'Не удалось войти через Google');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await onSignOut();
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : 'Не удалось выйти');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const syncStatusText =
+    syncState.status === 'syncing'
+      ? 'Синхронизация…'
+      : syncState.status === 'synced'
+        ? `Синхронизировано (${new Date(syncState.lastSyncAt).toLocaleTimeString('ru-RU', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })})`
+        : syncState.status === 'error'
+          ? syncState.message
+          : 'Не подключено';
+
   return (
     <section className="screen">
-      <h1>Резервная копия</h1>
+      <h1>Синхронизация и копия</h1>
 
-      {overdue && (
+      <div className="subform">
+        <h2>Облако (телефон + ноутбук)</h2>
+        {user ? (
+          <>
+            <p className="hint">
+              Аккаунт: <strong>{user.email ?? user.displayName ?? 'Google'}</strong>
+            </p>
+            <p className={syncState.status === 'error' ? 'error' : 'hint'}>
+              Статус: {syncStatusText}
+            </p>
+            <p className="hint">
+              Войдите под этим же аккаунтом на другом устройстве — записи, клиенты, услуги и график будут
+              обновляться автоматически.
+            </p>
+            <button
+              type="button"
+              className="btn btn--wide"
+              disabled={authBusy}
+              onClick={() => void handleSignOut()}
+            >
+              Выйти из аккаунта
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="hint">
+              Войдите через Google, чтобы синхронизировать расписание между телефоном и ноутбуком в реальном
+              времени. Локальные данные автоматически перенесутся в облако при первом входе.
+            </p>
+            <button
+              type="button"
+              className="btn btn--primary btn--wide"
+              disabled={authBusy}
+              onClick={() => void handleSignIn()}
+            >
+              Войти через Google
+            </button>
+          </>
+        )}
+        {authError && (
+          <p className="error" role="alert">
+            {authError}
+          </p>
+        )}
+      </div>
+
+      {!user && overdue && (
         <div className="notice notice--warn" role="status">
           {days === null
             ? 'Копия ещё не сохранялась. Сохраните её на Google Диск, чтобы не потерять записи при смене или сбросе телефона.'

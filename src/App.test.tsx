@@ -13,6 +13,17 @@ vi.mock('virtual:pwa-register/react', () => ({
   useRegisterSW: () => ({ needRefresh: [false, () => {}], updateServiceWorker: () => {} }),
 }));
 
+vi.mock('./lib/firebase', () => ({
+  auth: {},
+  firestore: {},
+  signInWithGoogle: vi.fn().mockResolvedValue(undefined),
+  signOutGoogle: vi.fn().mockResolvedValue(undefined),
+  subscribeAuth: (cb: (u: null) => void) => {
+    cb(null);
+    return () => {};
+  },
+}));
+
 beforeEach(async () => {
   // Делаем сегодняшний день рабочим 09:00–18:00, чтобы тесты не зависели от выходных
   await saveWorkingDay({ weekday: weekdayOf(today()), isWorking: true, start: '09:00', end: '18:00' });

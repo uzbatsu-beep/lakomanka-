@@ -1,10 +1,13 @@
+import type { User } from 'firebase/auth';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { db, type Client, type TemplateKind, type Visit } from './db';
 import { MessageComposer } from './components/MessageComposer';
 import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
+import { firestore, signInWithGoogle, signOutGoogle, subscribeAuth } from './lib/firebase';
 import { findRepeatCandidates, splitUpcomingVisits } from './lib/reminders';
+import { startCloudSync, type SyncState } from './lib/sync';
 import { addDays, datePart, timePart, toDateTimeKey, today } from './lib/time';
 import { BackupView } from './screens/BackupView';
 import { ClientDetails } from './screens/ClientDetails';
@@ -34,6 +37,18 @@ export function App() {
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => getLastBackupAt());
   const [reminderDismissed, setReminderDismissed] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [syncState, setSyncState] = useState<SyncState>({ status: 'offline' });
+
+  useEffect(() => subscribeAuth(setUser), []);
+
+  useEffect(() => {
+    if (!user) {
+      setSyncState({ status: 'offline' });
+      return;
+    }
+    return startCloudSync(user.uid, db, firestore, setSyncState);
+  }, [user]);
   const hasData = useLiveQuery(async () => {
     const [s, c, v] = await Promise.all([db.services.count(), db.clients.count(), db.visits.count()]);
     return s + c + v > 0;
@@ -53,7 +68,7 @@ export function App() {
     updateServiceWorker,
   } = useRegisterSW();
 
-  const backupOverdue = isBackupOverdue(lastBackupAt, Boolean(hasData));
+  const backupOverdue = !user && isBackupOverdue(lastBackupAt, Boolean(hasData));
   const backupDays = daysSinceBackup(lastBackupAt);
 
   const openDay = (targetDate: string) => {
@@ -141,7 +156,16 @@ export function App() {
         )}
         {tab === 'schedule' && <ScheduleView onOpenDate={openDay} />}
         {tab === 'services' && <ServicesView />}
-        {tab === 'backup' && <BackupView lastBackupAt={lastBackupAt} onBackupSaved={setLastBackupAt} />}
+        {tab === 'backup' && (
+          <BackupView
+            lastBackupAt={lastBackupAt}
+            onBackupSaved={setLastBackupAt}
+            user={user}
+            syncState={syncState}
+            onSignIn={signInWithGoogle}
+            onSignOut={signOutGoogle}
+          />
+        )}
       </main>
 
       <nav className="tabs">
