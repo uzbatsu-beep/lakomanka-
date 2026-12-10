@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Visit } from '../db';
-import { isVisitPaid, summarizeDayFinance, summarizeMonthFinance } from './finance';
+import type { Expense, Material, Visit } from '../db';
+import {
+  findLowStockMaterials,
+  isLowStock,
+  isVisitPaid,
+  summarizeDayFinance,
+  summarizeMonthExpenses,
+  summarizeMonthFinance,
+} from './finance';
 
 const mkVisit = (
   id: string,
@@ -71,5 +78,27 @@ describe('finance', () => {
       { date: '2026-12-08', earned: 0 },
       { date: '2026-12-05', earned: 1500 },
     ]);
+  });
+
+  it('DEV-12: считает расходы за месяц и находит заканчивающиеся материалы', () => {
+    const expenses: Expense[] = [
+      { id: 'e1', date: '2026-12-03', title: 'Пилки', amount: 600, createdAt: '2026-12-03T10:00' },
+      { id: 'e2', date: '2026-12-10', title: 'База', amount: 1400, createdAt: '2026-12-10T12:00' },
+      { id: 'e3', date: '2026-11-28', title: 'Перчатки', amount: 800, createdAt: '2026-11-28T10:00' },
+    ];
+    const expSummary = summarizeMonthExpenses(expenses, '2026-12');
+    expect(expSummary.totalExpenses).toBe(2000);
+    expect(expSummary.items.map((e) => e.id)).toEqual(['e2', 'e1']);
+
+    const materials: Material[] = [
+      { id: 'm1', name: 'Топ', unit: 'фл.', quantity: 1, minQuantity: 1, archived: false, updatedAt: '' },
+      { id: 'm2', name: 'База', unit: 'фл.', quantity: 0, minQuantity: 2, archived: false, updatedAt: '' },
+      { id: 'm3', name: 'Салфетки', unit: 'уп.', quantity: 5, minQuantity: 1, archived: false, updatedAt: '' },
+      { id: 'm4', name: 'Старый лак', unit: 'фл.', quantity: 0, minQuantity: 1, archived: true, updatedAt: '' },
+    ];
+    expect(isLowStock(materials[0]!)).toBe(true);
+    expect(isLowStock(materials[2]!)).toBe(false);
+    expect(isLowStock(materials[3]!)).toBe(false);
+    expect(findLowStockMaterials(materials).map((m) => m.name)).toEqual(['База', 'Топ']);
   });
 });

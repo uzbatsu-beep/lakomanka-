@@ -4,6 +4,8 @@ import {
   type Client,
   type ClosedKind,
   type ClosedPeriod,
+  type Expense,
+  type Material,
   type PlannerDb,
   type PriceAdjustment,
   type Service,
@@ -381,4 +383,163 @@ export async function clearVisitPayment(id: string, db: PlannerDb = defaultDb): 
   const updated: Visit = { ...rest, updatedAt: now() };
   await db.visits.put(updated);
   return updated;
+}
+
+// ---------- Материалы и остатки ----------
+
+export interface MaterialDraft {
+  name: string;
+  unit: string;
+  quantity: number;
+  minQuantity: number;
+}
+
+function validateMaterial(draft: MaterialDraft): void {
+  if (!draft.name.trim()) throw new ValidationError('Укажите название материала');
+  if (!draft.unit.trim() || draft.unit.trim().length > 30) {
+    throw new ValidationError('Укажите единицу измерения (до 30 символов)');
+  }
+  if (!Number.isInteger(draft.quantity) || draft.quantity < 0 || draft.quantity > 1_000_000) {
+    throw new ValidationError('Остаток должен быть целым числом не меньше 0');
+  }
+  if (!Number.isInteger(draft.minQuantity) || draft.minQuantity < 0 || draft.minQuantity > 1_000_000) {
+    throw new ValidationError('Минимальный остаток должен быть целым числом не меньше 0');
+  }
+}
+
+export async function addMaterial(
+  draft: MaterialDraft,
+  db: PlannerDb = defaultDb,
+): Promise<Material> {
+  validateMaterial(draft);
+  const material: Material = {
+    id: newId(),
+    name: draft.name.trim(),
+    unit: draft.unit.trim(),
+    quantity: draft.quantity,
+    minQuantity: draft.minQuantity,
+    archived: false,
+    updatedAt: now(),
+  };
+  await db.materials.add(material);
+  return material;
+}
+
+export async function updateMaterial(
+  id: string,
+  draft: MaterialDraft,
+  db: PlannerDb = defaultDb,
+): Promise<Material> {
+  validateMaterial(draft);
+  const existing = await db.materials.get(id);
+  if (!existing) throw new ValidationError('Материал не найден');
+  const updated: Material = {
+    ...existing,
+    name: draft.name.trim(),
+    unit: draft.unit.trim(),
+    quantity: draft.quantity,
+    minQuantity: draft.minQuantity,
+    updatedAt: now(),
+  };
+  await db.materials.put(updated);
+  return updated;
+}
+
+export async function adjustMaterialQuantity(
+  id: string,
+  delta: number,
+  db: PlannerDb = defaultDb,
+): Promise<Material> {
+  if (!Number.isInteger(delta)) throw new ValidationError('Изменение остатка должно быть целым числом');
+  const existing = await db.materials.get(id);
+  if (!existing) throw new ValidationError('Материал не найден');
+  const nextQuantity = Math.max(0, Math.min(1_000_000, existing.quantity + delta));
+  const updated: Material = { ...existing, quantity: nextQuantity, updatedAt: now() };
+  await db.materials.put(updated);
+  return updated;
+}
+
+export async function archiveMaterial(id: string, db: PlannerDb = defaultDb): Promise<void> {
+  await db.materials.update(id, { archived: true, updatedAt: now() });
+}
+
+export function activeMaterials(db: PlannerDb = defaultDb): Promise<Material[]> {
+  return db.materials
+    .filter((m) => !m.archived)
+    .toArray()
+    .then((list) => list.sort((a, b) => a.name.localeCompare(b.name, 'ru')));
+}
+
+// ---------- Расходы ----------
+
+export interface ExpenseDraft {
+  date: string;
+  title: string;
+  amount: number;
+  materialId?: string;
+  quantityAdded?: number;
+  note?: string;
+}
+
+export async function addExpense(draft: ExpenseDraft, db: PlannerDb = defaultDb): Promise<Expense> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) {
+    throw new ValidationError('Укажите корректную дату расхода');
+  }
+  if (!Number.isInteger(draft.amount) || draft.amount <= 0 || draft.amount > 10_000_000) {
+    throw new ValidationError('Сумма расхода должна быть целым числом больше 0 ₽');
+  }
+  if (
+    draft.quantityAdded !== undefined &&
+    (!Number.isInteger(draft.quantityAdded) || draft.quantityAdded <= 0 || draft.quantityAdded > 1_000_000)
+  ) {
+    throw new ValidationError('Количество пополнения должно быть целым числом больше 0');
+  }
+
+  let created!: Expense;
+  await db.transaction('rw', [db.expenses, db.materials], async () => {
+    const linkedMaterial = draft.materialId ? await db.materials.get(draft.materialId) : undefined;
+    if (draft.materialId && !linkedMaterial) {
+      throw new ValidationError('Выбранный материал не найден');
+    }
+
+    const title = draft.title.trim() || linkedMaterial?.name || '';
+    if (!title) throw new ValidationError('Укажите, на что потрачены средства');
+
+    const timestamp = now();
+    created = {
+      id: newId(),
+      date: draft.date,
+      title,
+      amount: draft.amount,
+      materialId: linkedMaterial?.id,
+      quantityAdded: linkedMaterial && draft.quantityAdded ? draft.quantityAdded : undefined,
+      note: draft.note?.trim() || undefined,
+      createdAt: timestamp,
+    };
+    await db.expenses.add(created);
+
+    if (linkedMaterial && created.quantityAdded) {
+      const nextQuantity = Math.min(1_000_000, linkedMaterial.quantity + created.quantityAdded);
+      await db.materials.put({ ...linkedMaterial, quantity: nextQuantity, updatedAt: timestamp });
+    }
+  });
+  return created;
+}
+
+export async function deleteExpense(id: string, db: PlannerDb = defaultDb): Promise<void> {
+  await db.transaction('rw', [db.expenses, db.materials], async () => {
+    const existing = await db.expenses.get(id);
+    if (!existing) return;
+    if (existing.materialId && existing.quantityAdded) {
+      const mat = await db.materials.get(existing.materialId);
+      if (mat) {
+        await db.materials.put({
+          ...mat,
+          quantity: Math.max(0, mat.quantity - existing.quantityAdded),
+          updatedAt: now(),
+        });
+      }
+    }
+    await db.expenses.delete(id);
+  });
 }

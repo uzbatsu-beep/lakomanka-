@@ -1,4 +1,4 @@
-import type { Visit } from '../db';
+import type { Expense, Material, Visit } from '../db';
 import { datePart, monthPart } from './time';
 
 export interface DayFinanceSummary {
@@ -123,4 +123,58 @@ export function summarizeMonthFinance(
     unpaidPastVisits,
     days,
   };
+}
+
+export interface MonthExpenseSummary {
+  month: string;
+  totalExpenses: number;
+  count: number;
+  items: Expense[];
+}
+
+/** Расходы на материалы за выбранный месяц ('YYYY-MM'), от новых к старым */
+export function summarizeMonthExpenses(
+  expenses: readonly Expense[],
+  month: string,
+): MonthExpenseSummary {
+  const items = expenses
+    .filter((e) => monthPart(e.date) === month)
+    .sort((a, b) =>
+      a.date > b.date
+        ? -1
+        : a.date < b.date
+          ? 1
+          : a.createdAt > b.createdAt
+            ? -1
+            : a.createdAt < b.createdAt
+              ? 1
+              : 0,
+    );
+
+  const totalExpenses = items.reduce((sum, e) => sum + e.amount, 0);
+  return {
+    month,
+    totalExpenses,
+    count: items.length,
+    items,
+  };
+}
+
+/** Материал требует пополнения, если он не в архиве и остаток не превышает порог */
+export function isLowStock(
+  material: Pick<Material, 'archived' | 'quantity' | 'minQuantity'>,
+): boolean {
+  return !material.archived && material.quantity <= material.minQuantity;
+}
+
+/** Все активные материалы, у которых остаток достиг или ниже порога предупреждения */
+export function findLowStockMaterials(materials: readonly Material[]): Material[] {
+  return materials
+    .filter(isLowStock)
+    .sort((a, b) => {
+      const diffA = a.quantity - a.minQuantity;
+      const diffB = b.quantity - b.minQuantity;
+      if (diffA !== diffB) return diffA - diffB;
+      return a.name.localeCompare(b.name, 'ru');
+    });
 }

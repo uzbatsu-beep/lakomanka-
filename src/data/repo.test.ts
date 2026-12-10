@@ -4,13 +4,18 @@ import { snapshot } from '../lib/visit';
 import {
   ConflictError,
   ValidationError,
+  activeMaterials,
   activeServices,
   addClient,
   addClosedPeriod,
+  addExpense,
+  addMaterial,
   addService,
+  adjustMaterialQuantity,
   cancelVisit,
   clearVisitPayment,
   createVisit,
+  deleteExpense,
   findAffectedVisits,
   recordVisitPayment,
   saveWorkingDay,
@@ -241,5 +246,36 @@ describe('repo', () => {
     const cleared = await clearVisitPayment(visit.id, db);
     expect(cleared.paidAmount).toBeUndefined();
     expect(cleared.paidAt).toBeUndefined();
+  });
+
+  it('DEV-12: ведёт остатки материалов, пополняет их при закупке и откатывает при удалении расхода', async () => {
+    const base = await addMaterial(
+      { name: 'База каучуковая', unit: 'фл.', quantity: 1, minQuantity: 1 },
+      db,
+    );
+    expect((await activeMaterials(db)).map((m) => m.name)).toEqual(['База каучуковая']);
+
+    // Списываем 1 фл. → остаток 0
+    const afterUse = await adjustMaterialQuantity(base.id, -1, db);
+    expect(afterUse.quantity).toBe(0);
+
+    // Записываем закупку 3 фл. на 1 350 ₽ — название подставляется от материала, остаток становится 3
+    const expense = await addExpense(
+      {
+        date: '2026-12-10',
+        title: '',
+        amount: 1350,
+        materialId: base.id,
+        quantityAdded: 3,
+      },
+      db,
+    );
+    expect(expense.title).toBe('База каучуковая');
+    expect((await db.materials.get(base.id))?.quantity).toBe(3);
+
+    // Удаление ошибочного расхода возвращает остаток обратно к 0
+    await deleteExpense(expense.id, db);
+    expect((await db.materials.get(base.id))?.quantity).toBe(0);
+    expect(await db.expenses.count()).toBe(0);
   });
 });

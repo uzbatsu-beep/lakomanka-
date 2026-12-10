@@ -93,6 +93,34 @@ export interface MessageTemplate {
   text: string;
 }
 
+export interface Material {
+  id: string;
+  name: string;
+  /** Единица измерения: 'шт.', 'фл.', 'уп.', 'мл' и т.п. */
+  unit: string;
+  /** Текущий остаток (целое число >= 0) */
+  quantity: number;
+  /** Порог предупреждения: если quantity <= minQuantity, материал заканчивается */
+  minQuantity: number;
+  archived: boolean;
+  updatedAt: string;
+}
+
+export interface Expense {
+  id: string;
+  /** Дата расхода 'YYYY-MM-DD' */
+  date: string;
+  title: string;
+  /** Сумма расхода в целых рублях (> 0) */
+  amount: number;
+  /** Необязательная привязка к расходному материалу */
+  materialId?: string;
+  /** На сколько единиц пополнен остаток материала при этой закупке */
+  quantityAdded?: number;
+  note?: string;
+  createdAt: string;
+}
+
 export class PlannerDb extends Dexie {
   clients!: EntityTable<Client, 'id'>;
   services!: EntityTable<Service, 'id'>;
@@ -100,6 +128,8 @@ export class PlannerDb extends Dexie {
   closedPeriods!: EntityTable<ClosedPeriod, 'id'>;
   visits!: EntityTable<Visit, 'id'>;
   messageTemplates!: EntityTable<MessageTemplate, 'kind'>;
+  materials!: EntityTable<Material, 'id'>;
+  expenses!: EntityTable<Expense, 'id'>;
 
   constructor(name = 'lakomanka') {
     super(name);
@@ -181,6 +211,17 @@ export class PlannerDb extends Dexie {
       closedPeriods: 'id, start, end',
       visits: 'id, start, clientId, status',
       messageTemplates: 'kind',
+    });
+    // v6: расходные материалы (остатки и пороги) и журнал расходов
+    this.version(6).stores({
+      clients: 'id, name, phoneDigits',
+      services: 'id, name, archived',
+      workingDays: 'weekday',
+      closedPeriods: 'id, start, end',
+      visits: 'id, start, clientId, status',
+      messageTemplates: 'kind',
+      materials: 'id, name, archived',
+      expenses: 'id, date, materialId',
     });
   }
 }

@@ -46,12 +46,14 @@ h3 {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
 }
 
 input,
+select,
 textarea {
   width: 100%;
   min-height: 44px;
@@ -66,6 +68,7 @@ textarea {
 }
 
 input:focus,
+select:focus,
 textarea:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
@@ -899,4 +902,47 @@ legend {
   border: 0;
   background: none;
   text-align: left;
+}
+
+/* ---------- Материалы ---------- */
+
+.material-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.material-card--low {
+  border-left-color: #e65100;
+  background: #fff8f0;
+}
+
+.material-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.material-stepper {
+  display: flex;
+  gap: 6px;
+}
+
+.icon-btn--stepper {
+  width: 36px;
+  height: 36px;
+  font-size: 1.2rem;
+}
+
+.material-card__actions {
+  display: flex;
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
 }

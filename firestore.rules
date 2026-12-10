@@ -82,6 +82,33 @@ rules_version = '2';
 //   - createdAt: string (required, immutable, YYYY-MM-DDTHH:mm or ISO 8601)
 //   - caption: string (optional, 0..500 chars)
 //
+// Subcollection: /users/{uid}/materials/{materialId}
+// Document ID: materialId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == materialId, 1..128 chars)
+//   - name: string (required, 1..200 chars)
+//   - unit: string (required, 1..30 chars)
+//   - quantity: int (required, 0..1000000)
+//   - minQuantity: int (required, 0..1000000)
+//   - archived: bool (required)
+//   - updatedAt: string (required, YYYY-MM-DDTHH:mm or ISO 8601)
+//
+// Subcollection: /users/{uid}/expenses/{expenseId}
+// Document ID: expenseId (UUID string)
+// Fields:
+//   - id: string (required, immutable, == expenseId, 1..128 chars)
+//   - date: string (required, 'YYYY-MM-DD', 10 chars)
+//   - title: string (required, 1..200 chars)
+//   - amount: int (required, 1..10000000)
+//   - createdAt: string (required, immutable, YYYY-MM-DDTHH:mm or ISO 8601)
+//   - materialId: string (optional, 1..128 chars)
+//   - quantityAdded: int (optional, 1..1000000)
+//   - note: string (optional, 0..500 chars)
+//
+// Note on date/datetime strings: Lakomanka is an offline-first PWA that syncs
+// local Dexie records created offline; timestamps are stored as local strings
+// and validated for strict format and length bounds.
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -126,6 +153,13 @@ service cloud.firestore {
         val.size() >= 16 &&
         val.size() <= 40 &&
         val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})?)?$');
+    }
+
+    // Matches local 'YYYY-MM-DD' (format check; 10 chars)
+    function isValidDate(val) {
+      return val is string &&
+        val.size() == 10 &&
+        val.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
     // Matches 'HH:mm'
@@ -254,6 +288,33 @@ service cloud.firestore {
         isValidOptionalString('caption', 0, 500);
     }
 
+    function isValidMaterial(data, materialId) {
+      return hasRequiredFields(['id', 'name', 'unit', 'quantity', 'minQuantity', 'archived', 'updatedAt']) &&
+        hasOnlyAllowedFields(['id', 'name', 'unit', 'quantity', 'minQuantity', 'archived', 'updatedAt']) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == materialId &&
+        isStringOfLength(data.name, 1, 200) &&
+        isStringOfLength(data.unit, 1, 30) &&
+        data.quantity is int && data.quantity >= 0 && data.quantity <= 1000000 &&
+        data.minQuantity is int && data.minQuantity >= 0 && data.minQuantity <= 1000000 &&
+        data.archived is bool &&
+        isValidDateTime(data.updatedAt);
+    }
+
+    function isValidExpense(data, expenseId) {
+      return hasRequiredFields(['id', 'date', 'title', 'amount', 'createdAt']) &&
+        hasOnlyAllowedFields(['id', 'date', 'title', 'amount', 'createdAt', 'materialId', 'quantityAdded', 'note']) &&
+        isStringOfLength(data.id, 1, 128) &&
+        data.id == expenseId &&
+        isValidDate(data.date) &&
+        isStringOfLength(data.title, 1, 200) &&
+        data.amount is int && data.amount >= 1 && data.amount <= 10000000 &&
+        isValidDateTime(data.createdAt) &&
+        isValidOptionalString('materialId', 1, 128) &&
+        (!('quantityAdded' in data) || (data.quantityAdded is int && data.quantityAdded >= 1 && data.quantityAdded <= 1000000)) &&
+        isValidOptionalString('note', 0, 500);
+    }
+
     // ===========================================================
     // Collection Rules (strictly isolated per /users/{uid}/)
     // ===========================================================
@@ -319,6 +380,24 @@ service cloud.firestore {
         allow create: if isOwner(uid) && isValidPhoto(request.resource.data, photoId);
         allow update: if isOwner(uid) &&
           isValidPhoto(request.resource.data, photoId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /materials/{materialId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidMaterial(request.resource.data, materialId);
+        allow update: if isOwner(uid) &&
+          isValidMaterial(request.resource.data, materialId) &&
+          areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidExpense(request.resource.data, expenseId);
+        allow update: if isOwner(uid) &&
+          isValidExpense(request.resource.data, expenseId) &&
           areImmutableFieldsUnchanged(['id', 'createdAt']);
         allow delete: if isOwner(uid);
       }

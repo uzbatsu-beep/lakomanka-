@@ -2,6 +2,8 @@ import {
   db as defaultDb,
   type Client,
   type ClosedPeriod,
+  type Expense,
+  type Material,
   type MessageTemplate,
   type PlannerDb,
   type Service,
@@ -20,11 +22,13 @@ export interface BackupData {
   closedPeriods: ClosedPeriod[];
   visits: Visit[];
   messageTemplates?: MessageTemplate[];
+  materials?: Material[];
+  expenses?: Expense[];
 }
 
 export interface BackupPayload {
   app: 'lakomanka';
-  schemaVersion: 2 | 3 | 4 | 5;
+  schemaVersion: 2 | 3 | 4 | 5 | 6;
   exportedAt: string;
   data: BackupData;
 }
@@ -40,7 +44,16 @@ export interface RestoreStats {
 export async function exportBackup(db: PlannerDb = defaultDb): Promise<BackupPayload> {
   const data = await db.transaction(
     'r',
-    [db.clients, db.services, db.workingDays, db.closedPeriods, db.visits, db.messageTemplates],
+    [
+      db.clients,
+      db.services,
+      db.workingDays,
+      db.closedPeriods,
+      db.visits,
+      db.messageTemplates,
+      db.materials,
+      db.expenses,
+    ],
     async () => ({
       clients: await db.clients.toArray(),
       services: await db.services.toArray(),
@@ -48,12 +61,14 @@ export async function exportBackup(db: PlannerDb = defaultDb): Promise<BackupPay
       closedPeriods: await db.closedPeriods.toArray(),
       visits: await db.visits.toArray(),
       messageTemplates: await db.messageTemplates.toArray(),
+      materials: await db.materials.toArray(),
+      expenses: await db.expenses.toArray(),
     }),
   );
 
   return {
     app: 'lakomanka',
-    schemaVersion: 5,
+    schemaVersion: 6,
     exportedAt: new Date().toISOString(),
     data,
   };
@@ -77,7 +92,8 @@ export function parseBackup(raw: string): BackupPayload {
     (obj.schemaVersion !== 2 &&
       obj.schemaVersion !== 3 &&
       obj.schemaVersion !== 4 &&
-      obj.schemaVersion !== 5)
+      obj.schemaVersion !== 5 &&
+      obj.schemaVersion !== 6)
   ) {
     throw new Error('Этот файл не является резервной копией Лакоманки');
   }
@@ -101,11 +117,29 @@ export async function restoreBackup(
   payload: BackupPayload,
   db: PlannerDb = defaultDb,
 ): Promise<RestoreStats> {
-  const { clients, services, workingDays, closedPeriods, visits, messageTemplates = [] } = payload.data;
+  const {
+    clients,
+    services,
+    workingDays,
+    closedPeriods,
+    visits,
+    messageTemplates = [],
+    materials = [],
+    expenses = [],
+  } = payload.data;
 
   await db.transaction(
     'rw',
-    [db.clients, db.services, db.workingDays, db.closedPeriods, db.visits, db.messageTemplates],
+    [
+      db.clients,
+      db.services,
+      db.workingDays,
+      db.closedPeriods,
+      db.visits,
+      db.messageTemplates,
+      db.materials,
+      db.expenses,
+    ],
     async () => {
       await Promise.all([
         db.clients.clear(),
@@ -114,6 +148,8 @@ export async function restoreBackup(
         db.closedPeriods.clear(),
         db.visits.clear(),
         db.messageTemplates.clear(),
+        db.materials.clear(),
+        db.expenses.clear(),
       ]);
       if (clients.length > 0) await db.clients.bulkAdd(clients);
       if (services.length > 0) await db.services.bulkAdd(services);
@@ -121,6 +157,8 @@ export async function restoreBackup(
       if (closedPeriods.length > 0) await db.closedPeriods.bulkAdd(closedPeriods);
       if (visits.length > 0) await db.visits.bulkAdd(visits);
       if (messageTemplates.length > 0) await db.messageTemplates.bulkAdd(messageTemplates);
+      if (materials.length > 0) await db.materials.bulkAdd(materials);
+      if (expenses.length > 0) await db.expenses.bulkAdd(expenses);
     },
   );
 

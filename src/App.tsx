@@ -5,6 +5,7 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import { db, type Client, type TemplateKind, type Visit } from './db';
 import { MessageComposer } from './components/MessageComposer';
 import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
+import { findLowStockMaterials } from './lib/finance';
 import { firestore, signInWithGoogle, signOutGoogle, subscribeAuth } from './lib/firebase';
 import { findRepeatCandidates, splitUpcomingVisits } from './lib/reminders';
 import { startCloudSync, type SyncState } from './lib/sync';
@@ -63,6 +64,10 @@ export function App() {
     const { tomorrowVisits } = splitUpcomingVisits(visits, toDateTimeKey(new Date()));
     const repeats = findRepeatCandidates(clients, visits, services, today());
     return tomorrowVisits.length + repeats.length;
+  }, []);
+  const lowStockCount = useLiveQuery(async () => {
+    const materials = await db.materials.toArray();
+    return findLowStockMaterials(materials).length;
   }, []);
   const {
     needRefresh: [needRefresh],
@@ -183,7 +188,7 @@ export function App() {
           Клиенты
         </button>
         <button type="button" aria-current={tab === 'finance'} onClick={() => setTab('finance')}>
-          Деньги
+          Деньги{lowStockCount ? ' •' : ''}
         </button>
         <button type="button" aria-current={tab === 'schedule'} onClick={() => setTab('schedule')}>
           График

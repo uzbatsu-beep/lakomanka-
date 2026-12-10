@@ -3,7 +3,13 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { addClient, addService as addServiceRepo, createVisit, saveWorkingDay } from './data/repo';
+import {
+  addClient,
+  addService as addServiceRepo,
+  createVisit,
+  recordVisitPayment,
+  saveWorkingDay,
+} from './data/repo';
 import { db } from './db';
 import { exportBackup } from './lib/backup';
 import { addDays, combine, today, weekdayOf } from './lib/time';
@@ -493,5 +499,68 @@ describe('DEV-11 в интерфейсе', () => {
     await user.click(screen.getByRole('button', { name: 'Календарь' }));
     const card = await screen.findByRole('button', { name: /Ксения/ });
     expect(card.textContent).toMatch(/✓ 1\s850 ₽/);
+  });
+});
+
+describe('DEV-12 в интерфейсе', () => {
+  it('ведёт остатки материалов, предупреждает о пополнении, записывает расход с пополнением и считает чистый остаток', async () => {
+    const service = await addServiceRepo({
+      name: 'Комплекс',
+      minPrice: 3000,
+      maxPrice: 3000,
+      minMinutes: 90,
+      maxMinutes: 90,
+    });
+    const client = await addClient('Дарья', '+7 900 777-88-99');
+    const visit = await createVisit({
+      clientId: client.id,
+      start: combine(today(), '10:00'),
+      durationMinutes: 90,
+      services: [snapshot(service)],
+    });
+    await recordVisitPayment(visit.id, 3000);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Открываем «Деньги» → «Материалы» и добавляем материал (2 фл., порог 1)
+    await user.click(screen.getByRole('button', { name: 'Деньги' }));
+    await user.click(await screen.findByRole('tab', { name: 'Материалы' }));
+
+    await user.type(screen.getByLabelText('Название материала'), 'Топ без липкого слоя');
+    const unitInput = screen.getByLabelText('Ед. изм.');
+    await user.clear(unitInput);
+    await user.type(unitInput, 'фл.');
+    const qtyInput = screen.getByLabelText('Остаток сейчас');
+    await user.clear(qtyInput);
+    await user.type(qtyInput, '2');
+    await user.click(screen.getByRole('button', { name: 'Добавить материал' }));
+    await screen.findByText('Топ без липкого слоя');
+    expect(screen.queryByText(/Пора пополнить/)).toBeNull();
+
+    // Списываем 1 фл. → остаток 1 фл. (достиг порога 1) → появляется предупреждение
+    await user.click(screen.getByRole('button', { name: 'Списать 1 «Топ без липкого слоя»' }));
+    const alertBox = await screen.findByRole('alert');
+    expect(alertBox.textContent).toContain('Пора пополнить (1)');
+
+    // Нажимаем «Закупить» в предупреждении → переходим в «Расходы», покупаем +2 фл. за 900 ₽
+    await user.click(within(alertBox).getByRole('button', { name: 'Закупить' }));
+    await user.type(await screen.findByLabelText('Сумма, ₽'), '900');
+    const addQtyInput = screen.getByLabelText('Добавить к остатку, фл.');
+    await user.clear(addQtyInput);
+    await user.type(addQtyInput, '2');
+    await user.click(screen.getByRole('button', { name: 'Добавить расход' }));
+    await vi.waitFor(() => expect(screen.getByTestId('expenses-total').textContent).toMatch(/^900 ₽$/));
+
+    // В «Материалах» остаток стал 3 фл., предупреждение исчезло
+    await user.click(screen.getByRole('tab', { name: 'Материалы' }));
+    await screen.findByText(/3 фл\./);
+    expect(screen.queryByText(/Пора пополнить/)).toBeNull();
+
+    // В «Доходах» виден доход 3 000 ₽, расходы 900 ₽ и чистый остаток 2 100 ₽
+    await user.click(screen.getByRole('tab', { name: 'Доходы' }));
+    await vi.waitFor(() => expect(screen.getByTestId('month-earned').textContent).toMatch(/^3\s000 ₽$/));
+    expect(screen.getByTestId('month-expenses').textContent).toMatch(/^900 ₽$/);
+    expect(screen.getByTestId('month-net').textContent).toMatch(/^2\s100 ₽$/);
   });
 });
