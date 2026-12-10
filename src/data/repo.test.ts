@@ -9,8 +9,10 @@ import {
   addClosedPeriod,
   addService,
   cancelVisit,
+  clearVisitPayment,
   createVisit,
   findAffectedVisits,
+  recordVisitPayment,
   saveWorkingDay,
   searchClients,
   updateClient,
@@ -217,5 +219,27 @@ describe('repo', () => {
 
     const history = await visitsByClient(client.id, db);
     expect(history.map((v) => v.start)).toEqual(['2026-12-10T14:00', '2026-12-09T10:00']);
+  });
+
+  it('DEV-11: фиксирует и сбрасывает фактическую оплату визита, отклоняет некорректную сумму', async () => {
+    const service = await addService(
+      { name: 'Маникюр', minPrice: 1500, maxPrice: 2000, minMinutes: 60, maxMinutes: 60 },
+      db,
+    );
+    const client = await addClient('Анна', '', db);
+    const visit = await createVisit(
+      { clientId: client.id, start: '2026-12-09T10:00', durationMinutes: 60, services: [snapshot(service)] },
+      db,
+    );
+
+    await expect(recordVisitPayment(visit.id, -100, db)).rejects.toThrow(ValidationError);
+
+    const paid = await recordVisitPayment(visit.id, 1800, db);
+    expect(paid.paidAmount).toBe(1800);
+    expect(paid.paidAt).toBeTruthy();
+
+    const cleared = await clearVisitPayment(visit.id, db);
+    expect(cleared.paidAmount).toBeUndefined();
+    expect(cleared.paidAt).toBeUndefined();
   });
 });

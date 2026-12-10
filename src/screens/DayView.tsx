@@ -6,6 +6,7 @@ import {
   getWorkingDays,
   visitsOnDate,
 } from '../data/repo';
+import { isVisitPaid, summarizeDayFinance } from '../lib/finance';
 import {
   CLOSED_KIND_LABELS,
   WEEKDAY_SHORT,
@@ -17,6 +18,7 @@ import {
   addDays,
   formatDateLong,
   formatDuration,
+  formatMoney,
   formatMoneyRange,
   timePart,
   today,
@@ -50,6 +52,7 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
   const timeline =
     workingDay && closed && visits ? buildDayTimeline(date, workingDay, closed, visits) : undefined;
   const cancelled = (visits ?? []).filter((v) => v.status === 'cancelled');
+  const dayFinance = visits ? summarizeDayFinance(visits, date) : undefined;
 
   return (
     <section className="screen">
@@ -106,6 +109,13 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
         </button>
       )}
 
+      {dayFinance && dayFinance.paidCount > 0 && (
+        <p className="hint">
+          Оплачено за день: <strong>{formatMoney(dayFinance.earned)}</strong> ({dayFinance.paidCount} из{' '}
+          {dayFinance.totalPlannedCount})
+        </p>
+      )}
+
       {hasServices === false && (
         <div className="notice">
           Сначала добавьте услуги с ценами и длительностью.{' '}
@@ -149,8 +159,14 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
                       <span>{v.services.map((s) => s.name).join(' + ')}</span>
                       {block.conflict && <em className="badge-warn">Затронута графиком — нужен перенос</em>}
                     </span>
-                    <span className="visit-card__price">
-                      {formatMoneyRange(v.agreedMinPrice, v.agreedMaxPrice)}
+                    <span
+                      className={
+                        isVisitPaid(v) ? 'visit-card__price visit-card__price--paid' : 'visit-card__price'
+                      }
+                    >
+                      {isVisitPaid(v)
+                        ? `✓ ${formatMoney(v.paidAmount!)}`
+                        : formatMoneyRange(v.agreedMinPrice, v.agreedMaxPrice)}
                     </span>
                   </button>
                 </li>

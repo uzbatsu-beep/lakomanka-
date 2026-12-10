@@ -2,9 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db, type Client, type Visit } from '../db';
 import { ValidationError, updateClient, visitsByClient } from '../data/repo';
+import { isVisitPaid } from '../lib/finance';
 import {
   datePart,
   formatDateShort,
+  formatMoney,
   formatMoneyRange,
   timePart,
   toDateTimeKey,
@@ -181,8 +183,16 @@ export function ClientDetails({ clientId, onClose, onOpenVisit, onNewVisit, onMe
                           <strong>{v.services.map((s) => s.name).join(' + ')}</strong>
                           <span>{statusLabel(v)}</span>
                         </span>
-                        <span className="visit-card__price">
-                          {formatMoneyRange(v.agreedMinPrice, v.agreedMaxPrice)}
+                        <span
+                          className={
+                            isVisitPaid(v)
+                              ? 'visit-card__price visit-card__price--paid'
+                              : 'visit-card__price'
+                          }
+                        >
+                          {isVisitPaid(v)
+                            ? `✓ ${formatMoney(v.paidAmount!)}`
+                            : formatMoneyRange(v.agreedMinPrice, v.agreedMaxPrice)}
                         </span>
                       </button>
                     </li>

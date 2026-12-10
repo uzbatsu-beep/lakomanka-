@@ -78,6 +78,10 @@ export interface Visit {
   agreedMinPrice: number;
   agreedMaxPrice: number;
   adjustment: PriceAdjustment;
+  /** Фактически полученная сумма в рублях (если не задана — оплата ещё не отмечена) */
+  paidAmount?: number;
+  /** Момент отметки оплаты ('YYYY-MM-DDTHH:mm') */
+  paidAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -162,6 +166,15 @@ export class PlannerDb extends Dexie {
     });
     // v4: пользовательские шаблоны сообщений клиентам
     this.version(4).stores({
+      clients: 'id, name, phoneDigits',
+      services: 'id, name, archived',
+      workingDays: 'weekday',
+      closedPeriods: 'id, start, end',
+      visits: 'id, start, clientId, status',
+      messageTemplates: 'kind',
+    });
+    // v5: фиксация фактической оплаты в визите (paidAmount, paidAt)
+    this.version(5).stores({
       clients: 'id, name, phoneDigits',
       services: 'id, name, archived',
       workingDays: 'weekday',

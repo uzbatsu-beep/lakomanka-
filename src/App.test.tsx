@@ -445,3 +445,53 @@ describe('DEV-08 в интерфейсе', () => {
     expect(textarea.value).toContain('Татьяна');
   });
 });
+
+describe('DEV-11 в интерфейсе', () => {
+  it('показывает неоплаченный прошедший визит, фиксирует фактическую оплату и считает заработок за день и месяц', async () => {
+    await saveWorkingDay({ weekday: weekdayOf(today()), isWorking: true, start: '00:00', end: '23:00' });
+
+    const service = await addServiceRepo({
+      name: 'Маникюр с дизайном',
+      minPrice: 1500,
+      maxPrice: 2000,
+      minMinutes: 60,
+      maxMinutes: 90,
+    });
+    const client = await addClient('Ксения', '+7 900 333-44-55');
+    await createVisit({
+      clientId: client.id,
+      start: combine(today(), '00:00'),
+      durationMinutes: 60,
+      services: [snapshot(service)],
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Переходим на вкладку «Деньги»: пока оплачено 0 ₽, визит в списке «Не отмечена оплата (1)»
+    await user.click(screen.getByRole('button', { name: 'Деньги' }));
+    await screen.findByText('Не отмечена оплата (1)');
+    expect(screen.getByTestId('day-earned').textContent).toMatch(/^0 ₽$/);
+    expect(screen.getByTestId('month-earned').textContent).toMatch(/^0 ₽$/);
+
+    // Открываем неоплаченный визит прямо из списка и отмечаем фактическую сумму 1 850 ₽
+    await user.click(screen.getByRole('button', { name: /Ксения/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Запись' });
+    const paidInput = within(dialog).getByLabelText('Получено от клиента, ₽');
+    await user.clear(paidInput);
+    await user.type(paidInput, '1850');
+    await user.click(within(dialog).getByRole('button', { name: 'Отметить оплату' }));
+    await within(dialog).findByText(/Оплачено: 1\s850 ₽/);
+
+    // Возвращаемся на экран «Деньги»: заработок за день и за месяц = 1 850 ₽, долгов нет
+    await user.click(within(dialog).getByRole('button', { name: 'Назад' }));
+    await vi.waitFor(() => expect(screen.getByTestId('day-earned').textContent).toMatch(/^1\s850 ₽$/));
+    expect(screen.getByTestId('month-earned').textContent).toMatch(/^1\s850 ₽$/);
+    expect(screen.queryByText(/Не отмечена оплата/)).toBeNull();
+
+    // В календаре дня на карточке визита тоже видна фактическая сумма с галочкой
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    const card = await screen.findByRole('button', { name: /Ксения/ });
+    expect(card.textContent).toMatch(/✓ 1\s850 ₽/);
+  });
+});

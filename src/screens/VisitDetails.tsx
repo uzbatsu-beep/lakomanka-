@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { db, type Client, type Visit } from '../db';
-import { cancelVisit } from '../data/repo';
+import { ValidationError, cancelVisit, clearVisitPayment, recordVisitPayment } from '../data/repo';
+import { isVisitPaid } from '../lib/finance';
 import {
   datePart,
   formatDateLong,
@@ -24,7 +25,7 @@ interface Props {
 }
 
 export function VisitDetails({
-  visit,
+  visit: initialVisit,
   onClose,
   onEdit,
   onRepeat,
@@ -32,8 +33,39 @@ export function VisitDetails({
   onMessage,
   onCancelled,
 }: Props) {
+  const visit = useLiveQuery(() => db.visits.get(initialVisit.id), [initialVisit.id]) ?? initialVisit;
   const client = useLiveQuery(() => db.clients.get(visit.clientId), [visit.clientId]);
+
+  const paid = isVisitPaid(visit);
+  const [editingPayment, setEditingPayment] = useState(false);
+  const [amountInput, setAmountInput] = useState(() =>
+    String(visit.paidAmount ?? visit.agreedMinPrice),
+  );
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+
+  useEffect(() => {
+    if (!editingPayment) {
+      setAmountInput(String(visit.paidAmount ?? visit.agreedMinPrice));
+    }
+  }, [visit.paidAmount, visit.agreedMinPrice, editingPayment]);
+
+  const handleSavePayment = async () => {
+    const parsed = amountInput.trim() === '' ? NaN : Number(amountInput);
+    try {
+      await recordVisitPayment(visit.id, parsed);
+      setEditingPayment(false);
+      setPaymentError(null);
+    } catch (e) {
+      setPaymentError(e instanceof ValidationError ? e.message : 'Не удалось сохранить оплату');
+    }
+  };
+
+  const handleClearPayment = async () => {
+    await clearVisitPayment(visit.id);
+    setEditingPayment(false);
+    setPaymentError(null);
+  };
 
   const handleCancel = async () => {
     await cancelVisit(visit.id);
@@ -105,9 +137,89 @@ export function VisitDetails({
               <dd>Индивидуальная цена</dd>
             </>
           )}
-          <dt>Стоимость</dt>
+          <dt>Договорённость</dt>
           <dd className="summary__price">{formatMoneyRange(visit.agreedMinPrice, visit.agreedMaxPrice)}</dd>
         </dl>
+
+        {visit.status === 'planned' && (
+          <section className="subform">
+            <h3>Фактическая оплата</h3>
+            {paid && !editingPayment ? (
+              <div className="payment-done">
+                <strong className="payment-done__sum">✓ Оплачено: {formatMoney(visit.paidAmount!)}</strong>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn grow"
+                    onClick={() => {
+                      setAmountInput(String(visit.paidAmount ?? visit.agreedMinPrice));
+                      setEditingPayment(true);
+                    }}
+                  >
+                    Изменить сумму
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleClearPayment()}
+                  >
+                    Сбросить
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                className="screen"
+                style={{ gap: '10px' }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSavePayment();
+                }}
+              >
+                <label>
+                  Получено от клиента, ₽
+                  <input
+                    inputMode="numeric"
+                    value={amountInput}
+                    onChange={(e) => {
+                      setAmountInput(e.target.value);
+                      setPaymentError(null);
+                    }}
+                  />
+                </label>
+                {visit.agreedMinPrice !== visit.agreedMaxPrice && (
+                  <div className="pill-row">
+                    <button
+                      type="button"
+                      className="pill"
+                      onClick={() => setAmountInput(String(visit.agreedMinPrice))}
+                    >
+                      {formatMoney(visit.agreedMinPrice)}
+                    </button>
+                    <button
+                      type="button"
+                      className="pill"
+                      onClick={() => setAmountInput(String(visit.agreedMaxPrice))}
+                    >
+                      {formatMoney(visit.agreedMaxPrice)}
+                    </button>
+                  </div>
+                )}
+                {paymentError && <p className="error">{paymentError}</p>}
+                <div className="row">
+                  <button type="submit" className="btn btn--primary grow">
+                    {paid ? 'Сохранить оплату' : 'Отметить оплату'}
+                  </button>
+                  {editingPayment && (
+                    <button type="button" className="btn" onClick={() => setEditingPayment(false)}>
+                      Отмена
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+          </section>
+        )}
 
         <div className="actions-col">
           <button

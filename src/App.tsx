@@ -13,6 +13,7 @@ import { BackupView } from './screens/BackupView';
 import { ClientDetails } from './screens/ClientDetails';
 import { ClientsView } from './screens/ClientsView';
 import { DayView } from './screens/DayView';
+import { FinanceView } from './screens/FinanceView';
 import { RemindersView } from './screens/RemindersView';
 import { ScheduleView } from './screens/ScheduleView';
 import { ServicesView } from './screens/ServicesView';
@@ -20,7 +21,7 @@ import { VisitDetails } from './screens/VisitDetails';
 import { VisitForm } from './screens/VisitForm';
 import { WeekView } from './screens/WeekView';
 
-type Tab = 'calendar' | 'clients' | 'schedule' | 'services' | 'backup';
+type Tab = 'calendar' | 'clients' | 'finance' | 'schedule' | 'services' | 'backup';
 type CalendarMode = 'day' | 'week' | 'reminders';
 type Overlay =
   | { kind: 'newVisit'; date: string; time?: string; client?: Client }
@@ -154,6 +155,12 @@ export function App() {
         {tab === 'clients' && (
           <ClientsView onOpenClient={(clientId) => setOverlay({ kind: 'client', clientId })} />
         )}
+        {tab === 'finance' && (
+          <FinanceView
+            onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
+            onOpenDay={openDay}
+          />
+        )}
         {tab === 'schedule' && <ScheduleView onOpenDate={openDay} />}
         {tab === 'services' && <ServicesView />}
         {tab === 'backup' && (
@@ -174,6 +181,9 @@ export function App() {
         </button>
         <button type="button" aria-current={tab === 'clients'} onClick={() => setTab('clients')}>
           Клиенты
+        </button>
+        <button type="button" aria-current={tab === 'finance'} onClick={() => setTab('finance')}>
+          Деньги
         </button>
         <button type="button" aria-current={tab === 'schedule'} onClick={() => setTab('schedule')}>
           График

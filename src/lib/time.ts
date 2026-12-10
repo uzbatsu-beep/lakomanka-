@@ -106,3 +106,25 @@ export function formatMoneyRange(min: number, max: number): string {
     ? formatMoney(min)
     : `${min.toLocaleString('ru-RU')} – ${max.toLocaleString('ru-RU')} ₽`;
 }
+
+/** Ключ месяца 'YYYY-MM' из даты или момента времени */
+export function monthPart(key: string): string {
+  return key.slice(0, 7);
+}
+
+/** Сдвигает месяц 'YYYY-MM' на delta месяцев */
+export function addMonths(month: string, delta: number): string {
+  const [y = 0, m = 1] = month.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+}
+
+/** «Декабрь 2026» */
+export function formatMonthLong(month: string): string {
+  const [y = 0, m = 1] = month.split('-').map(Number);
+  const raw = new Date(y, m - 1, 1).toLocaleDateString('ru-RU', {
+    month: 'long',
+    year: 'numeric',
+  });
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}

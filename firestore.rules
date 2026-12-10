@@ -61,6 +61,8 @@ rules_version = '2';
 //   - agreedMinPrice: int (required, 0..10000000)
 //   - agreedMaxPrice: int (required, agreedMinPrice..10000000)
 //   - adjustment: map (required, {kind:'none'} | {kind:'discount', amount:int} | {kind:'custom', total:int})
+//   - paidAmount: int (optional, 0..10000000)
+//   - paidAt: string (optional, YYYY-MM-DDTHH:mm or ISO 8601)
 //   - createdAt: string (required, immutable, YYYY-MM-DDTHH:mm or ISO 8601)
 //   - updatedAt: string (required, YYYY-MM-DDTHH:mm or ISO 8601)
 //
@@ -210,7 +212,7 @@ service cloud.firestore {
         hasOnlyAllowedFields([
           'id', 'clientId', 'start', 'durationMinutes', 'status', 'services',
           'minBasePrice', 'maxBasePrice', 'agreedMinPrice', 'agreedMaxPrice',
-          'adjustment', 'createdAt', 'updatedAt'
+          'adjustment', 'paidAmount', 'paidAt', 'createdAt', 'updatedAt'
         ]) &&
         isStringOfLength(data.id, 1, 128) &&
         data.id == visitId &&
@@ -226,6 +228,8 @@ service cloud.firestore {
         isValidPrice(data.agreedMaxPrice) &&
         data.agreedMaxPrice >= data.agreedMinPrice &&
         isValidAdjustment(data.adjustment) &&
+        (!('paidAmount' in data) || isValidPrice(data.paidAmount)) &&
+        (!('paidAt' in data) || isValidDateTime(data.paidAt)) &&
         isValidDateTime(data.createdAt) &&
         isValidDateTime(data.updatedAt);
     }

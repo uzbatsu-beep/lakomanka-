@@ -134,8 +134,9 @@ legend {
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   padding: 0 2px;
+  white-space: nowrap;
 }
 
 .tabs button[aria-current='true'] {
@@ -853,4 +854,49 @@ legend {
   align-items: center;
   gap: 12px;
   cursor: pointer;
+}
+
+/* ---------- Деньги и оплата ---------- */
+
+.visit-card__price--paid {
+  color: #1b6e32;
+}
+
+.visit-card--unpaid {
+  border-left-color: #ef6c00;
+}
+
+.payment-done {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.payment-done__sum {
+  color: #1b6e32;
+  font-size: 1.1rem;
+}
+
+.finance-card {
+  text-align: center;
+}
+
+.finance-amount {
+  margin: 4px 0 0;
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.finance-day-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
 }

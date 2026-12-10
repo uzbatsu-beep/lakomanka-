@@ -338,11 +338,47 @@ export async function updateVisit(
   return updated;
 }
 
-/** Отмена записи: время освобождается, запись сохраняет статус 'cancelled' */
+/** Отмена записи: время освобождается, запись сохраняет статус 'cancelled', отметка оплаты сбрасывается */
 export async function cancelVisit(id: string, db: PlannerDb = defaultDb): Promise<Visit> {
   const existing = await db.visits.get(id);
   if (!existing) throw new ValidationError('Запись не найдена');
-  const updated: Visit = { ...existing, status: 'cancelled', updatedAt: now() };
+  const { paidAmount: _a, paidAt: _t, ...rest } = existing;
+  const updated: Visit = { ...rest, status: 'cancelled', updatedAt: now() };
+  await db.visits.put(updated);
+  return updated;
+}
+
+/** Фиксация фактически полученной оплаты за визит */
+export async function recordVisitPayment(
+  id: string,
+  amount: number,
+  db: PlannerDb = defaultDb,
+): Promise<Visit> {
+  if (!Number.isInteger(amount) || amount < 0 || amount > 10_000_000) {
+    throw new ValidationError('Сумма оплаты должна быть целым числом от 0 ₽');
+  }
+  const existing = await db.visits.get(id);
+  if (!existing) throw new ValidationError('Запись не найдена');
+  if (existing.status === 'cancelled') {
+    throw new ValidationError('Нельзя отметить оплату для отменённой записи');
+  }
+  const timestamp = now();
+  const updated: Visit = {
+    ...existing,
+    paidAmount: amount,
+    paidAt: timestamp,
+    updatedAt: timestamp,
+  };
+  await db.visits.put(updated);
+  return updated;
+}
+
+/** Сброс отметки оплаты визита */
+export async function clearVisitPayment(id: string, db: PlannerDb = defaultDb): Promise<Visit> {
+  const existing = await db.visits.get(id);
+  if (!existing) throw new ValidationError('Запись не найдена');
+  const { paidAmount: _a, paidAt: _t, ...rest } = existing;
+  const updated: Visit = { ...rest, updatedAt: now() };
   await db.visits.put(updated);
   return updated;
 }
