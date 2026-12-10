@@ -536,11 +536,14 @@ legend {
 .segmented button {
   flex: 1;
   min-height: 36px;
+  padding: 0 4px;
   border: 0;
   border-radius: 8px;
   background: none;
   color: var(--muted);
+  font-size: 0.85rem;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .segmented button[aria-selected='true'],
@@ -945,4 +948,64 @@ legend {
   gap: 16px;
   border-top: 1px solid var(--border);
   padding-top: 6px;
+}
+
+/* ---------- Аналитика (Обзор) ---------- */
+
+.bar-track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--accent);
+}
+
+.weekday-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.weekday-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.weekday-bar-row__label {
+  width: 26px;
+  text-align: left;
+  font-weight: 600;
+}
+
+.weekday-bar-row__val {
+  width: 78px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekday-bar-row__val small {
+  color: var(--muted);
+}
+
+.popular-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.popular-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }

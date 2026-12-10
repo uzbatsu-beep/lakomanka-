@@ -8,8 +8,10 @@ import {
   adjustMaterialQuantity,
   archiveMaterial,
   deleteExpense,
+  getWorkingDays,
   updateMaterial,
 } from '../data/repo';
+import { computeMonthUtilization, computePopularServices } from '../lib/analytics';
 import {
   findLowStockMaterials,
   isLowStock,
@@ -17,12 +19,14 @@ import {
   summarizeMonthExpenses,
   summarizeMonthFinance,
 } from '../lib/finance';
+import { WEEKDAY_SHORT } from '../lib/schedule';
 import {
   addDays,
   addMonths,
   datePart,
   formatDateLong,
   formatDateShort,
+  formatDuration,
   formatMoney,
   formatMoneyRange,
   formatMonthLong,
@@ -38,7 +42,7 @@ interface Props {
   onOpenDay: (date: string) => void;
 }
 
-type FinanceMode = 'income' | 'expenses' | 'materials';
+type FinanceMode = 'income' | 'expenses' | 'materials' | 'overview';
 
 const toInt = (s: string) => (s.trim() === '' ? NaN : Number(s));
 
@@ -46,6 +50,7 @@ export function FinanceView({ onOpenVisit, onOpenDay }: Props) {
   const [mode, setMode] = useState<FinanceMode>('income');
   const [selectedDate, setSelectedDate] = useState(today());
   const [selectedMonth, setSelectedMonth] = useState(monthPart(today()));
+  const [popularScope, setPopularScope] = useState<'month' | 'all'>('month');
 
   // Форма расхода
   const [expDate, setExpDate] = useState(today());
@@ -65,11 +70,13 @@ export function FinanceView({ onOpenVisit, onOpenDay }: Props) {
   const [matError, setMatError] = useState<string | null>(null);
 
   const data = useLiveQuery(async () => {
-    const [visits, clients, materials, expenses] = await Promise.all([
+    const [visits, clients, materials, expenses, workingDays, closedPeriods] = await Promise.all([
       db.visits.toArray(),
       db.clients.toArray(),
       db.materials.toArray(),
       db.expenses.toArray(),
+      getWorkingDays(),
+      db.closedPeriods.toArray(),
     ]);
     const activeMats = materials
       .filter((m) => !m.archived)
@@ -80,6 +87,8 @@ export function FinanceView({ onOpenVisit, onOpenDay }: Props) {
       materials: activeMats,
       materialsById: new Map(materials.map((m) => [m.id, m])),
       expenses,
+      workingDays,
+      closedPeriods,
     };
   }, []);
 
@@ -96,6 +105,20 @@ export function FinanceView({ onOpenVisit, onOpenDay }: Props) {
   const monthExpenses = summarizeMonthExpenses(data.expenses, selectedMonth);
   const netProfit = month.earned - monthExpenses.totalExpenses;
   const lowStock = findLowStockMaterials(data.materials);
+  const utilization = computeMonthUtilization(
+    selectedMonth,
+    data.visits,
+    data.workingDays,
+    data.closedPeriods,
+  );
+  const popular = computePopularServices(
+    data.visits,
+    popularScope === 'month' ? selectedMonth : 'all',
+  );
+  const topServiceCount = popular.items[0]?.count ?? 1;
+  const activeWeekdays = utilization.byWeekday.filter(
+    (w) => w.availableMinutes > 0 || w.visitsCount > 0,
+  );
   const isToday = selectedDate === today();
 
   const submitExpense = async () => {
@@ -197,6 +220,14 @@ export function FinanceView({ onOpenVisit, onOpenDay }: Props) {
           onClick={() => setMode('materials')}
         >
           Материалы{lowStock.length > 0 ? ` (${lowStock.length})` : ''}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'overview'}
+          onClick={() => setMode('overview')}
+        >
+          Обзор
         </button>
       </div>
 
@@ -663,6 +694,130 @@ export function FinanceView({ onOpenVisit, onOpenDay }: Props) {
               )}
             </div>
           </form>
+        </>
+      )}
+
+      {mode === 'overview' && (
+        <>
+          <section className="subform finance-card">
+            <div className="day-header">
+              <button
+                type="button"
+                className="icon-btn icon-btn--small"
+                aria-label="Предыдущий месяц аналитики"
+                onClick={() => setSelectedMonth((m) => addMonths(m, -1))}
+              >
+                ‹
+              </button>
+              <div className="day-header__title">
+                <span className="hint">Загрузка расписания</span>
+                <div>
+                  <strong>{formatMonthLong(selectedMonth)}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn icon-btn--small"
+                aria-label="Следующий месяц аналитики"
+                onClick={() => setSelectedMonth((m) => addMonths(m, 1))}
+              >
+                ›
+              </button>
+            </div>
+
+            <p className="finance-amount" data-testid="utilization-percent">
+              {utilization.utilizationPercent}%
+            </p>
+            <div className="bar-track" aria-hidden="true">
+              <div
+                className="bar-fill"
+                style={{ width: `${Math.min(100, utilization.utilizationPercent)}%` }}
+              />
+            </div>
+
+            <dl className="summary" style={{ textAlign: 'left' }}>
+              <dt>Рабочих дней</dt>
+              <dd>{utilization.workingDaysCount}</dd>
+              <dt>Занято записями</dt>
+              <dd>
+                {formatDuration(utilization.bookedMinutes)} ({utilization.visitsCount} зап.)
+              </dd>
+              <dt>Рабочее время всего</dt>
+              <dd>{formatDuration(utilization.availableMinutes)}</dd>
+              <dt>Свободно в графике</dt>
+              <dd>{formatDuration(utilization.freeMinutes)}</dd>
+            </dl>
+
+            {activeWeekdays.length > 0 && (
+              <div className="weekday-bars">
+                <h3 style={{ textAlign: 'left' }}>По дням недели</h3>
+                {activeWeekdays.map((w) => (
+                  <div key={w.weekday} className="weekday-bar-row">
+                    <span className="weekday-bar-row__label">{WEEKDAY_SHORT[w.weekday]}</span>
+                    <div className="bar-track grow" aria-hidden="true">
+                      <div
+                        className="bar-fill"
+                        style={{ width: `${Math.min(100, w.utilizationPercent)}%` }}
+                      />
+                    </div>
+                    <span className="weekday-bar-row__val">
+                      {w.utilizationPercent}% <small>({w.visitsCount})</small>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="subform">
+            <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2>Популярные услуги</h2>
+              <div className="pill-row" role="tablist" aria-label="Период статистики услуг">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={popularScope === 'month'}
+                  className={popularScope === 'month' ? 'pill pill--active' : 'pill'}
+                  onClick={() => setPopularScope('month')}
+                >
+                  Месяц
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={popularScope === 'all'}
+                  className={popularScope === 'all' ? 'pill pill--active' : 'pill'}
+                  onClick={() => setPopularScope('all')}
+                >
+                  Всё время
+                </button>
+              </div>
+            </div>
+
+            {popular.items.length === 0 ? (
+              <p className="empty">Пока нет записей для оценки популярности услуг</p>
+            ) : (
+              <ul className="popular-list">
+                {popular.items.map((item) => (
+                  <li key={item.serviceId} className="popular-row">
+                    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <strong>{item.name}</strong>
+                      <span className="hint">
+                        {item.count} зап. · {item.visitSharePercent}%
+                        {item.paidRevenue > 0 ? ` · ${formatMoney(item.paidRevenue)}` : ''}
+                      </span>
+                    </div>
+                    <div className="bar-track" aria-hidden="true">
+                      <div
+                        className="bar-fill"
+                        style={{ width: `${Math.round((item.count / topServiceCount) * 100)}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </>
       )}
     </section>

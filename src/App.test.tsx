@@ -564,3 +564,61 @@ describe('DEV-12 в интерфейсе', () => {
     expect(screen.getByTestId('month-net').textContent).toMatch(/^2\s100 ₽$/);
   });
 });
+
+describe('DEV-13 в интерфейсе', () => {
+  it('показывает аналитику загрузки расписания и рейтинг популярных услуг с выручкой', async () => {
+    const todayWeekday = weekdayOf(today());
+    for (let wd = 0; wd < 7; wd++) {
+      await saveWorkingDay({
+        weekday: wd,
+        isWorking: wd === todayWeekday,
+        start: '09:00',
+        end: '13:00',
+      });
+    }
+
+    const manicure = await addServiceRepo({
+      name: 'Маникюр',
+      minPrice: 1500,
+      maxPrice: 1500,
+      minMinutes: 60,
+      maxMinutes: 60,
+    });
+    const design = await addServiceRepo({
+      name: 'Дизайн',
+      minPrice: 300,
+      maxPrice: 300,
+      minMinutes: 15,
+      maxMinutes: 15,
+    });
+    const client = await addClient('Алина', '+7 900 444-55-66');
+
+    const v1 = await createVisit({
+      clientId: client.id,
+      start: combine(today(), '09:00'),
+      durationMinutes: 60,
+      services: [snapshot(manicure), snapshot(design)],
+    });
+    const v2 = await createVisit({
+      clientId: client.id,
+      start: combine(today(), '10:00'),
+      durationMinutes: 60,
+      services: [snapshot(manicure)],
+    });
+    await recordVisitPayment(v1.id, 1800);
+    await recordVisitPayment(v2.id, 1500);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Деньги' }));
+    await user.click(await screen.findByRole('tab', { name: 'Обзор' }));
+
+    await screen.findByText('2 ч (2 зап.)');
+    expect(screen.getByTestId('utilization-percent').textContent).toMatch(/^(10|13)%$/);
+
+    // «Маникюр» — в 2 записях (100%, 3 000 ₽), «Дизайн» — в 1 записи (50%, 300 ₽)
+    expect(screen.getByText(/2 зап\. · 100% · 3\s000 ₽/)).toBeTruthy();
+    expect(screen.getByText(/1 зап\. · 50% · 300 ₽/)).toBeTruthy();
+  });
+});
