@@ -118,7 +118,7 @@ export function planCollectionMerge(
 function formatSyncError(err: unknown): string {
   const code = (err as { code?: string })?.code;
   if (code === 'permission-denied') {
-    return 'Нет доступа к Firestore — опубликуйте правила firestore.rules в консоли Firebase';
+    return 'Нет доступа к облаку для этого аккаунта (проверьте белый список email и публикацию firestore.rules)';
   }
   if (code === 'unavailable') {
     return 'Нет соединения с интернетом — изменения синхронизируются автоматически при появлении сети';

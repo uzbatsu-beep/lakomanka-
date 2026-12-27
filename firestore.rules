@@ -4,9 +4,10 @@ rules_version = '2';
 // Assumed Data Model — Lakomanka Nail-Master Planner PWA
 // ===============================================================
 //
-// Strict per-user isolation under /users/{uid}/.
-// Each authenticated Google user owns only their own branch.
-// No cross-user or unauthenticated access is permitted.
+// Strict per-user isolation under /users/{uid}/ combined with an explicit
+// owner email whitelist (DEV-17: restricted to verified Google accounts of
+// the app owners). Each whitelisted user can access only their own /users/{uid}/
+// branch. No cross-user, non-whitelisted, or unauthenticated access is permitted.
 //
 // Subcollection: /users/{uid}/clients/{clientId}
 // Document ID: clientId (UUID string)
@@ -133,8 +134,18 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // DEV-17: Restrict cloud database access to verified owner Google accounts
+    function isAllowedUser() {
+      return isAuthenticated() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email in [
+          'uzbatsu@gmail.com',
+          'kochedykova85@gmail.com'
+        ];
+    }
+
     function isOwner(uid) {
-      return isAuthenticated() && request.auth.uid == uid;
+      return isAllowedUser() && request.auth.uid == uid;
     }
 
     function uidUnchanged() {
