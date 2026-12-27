@@ -44,6 +44,24 @@ export async function addService(draft: ServiceDraft, db: PlannerDb = defaultDb)
   return service;
 }
 
+export const DEFAULT_SERVICES_PRESET: readonly ServiceDraft[] = [
+  { name: 'Маникюр с покрытием', minPrice: 1500, maxPrice: 1800, minMinutes: 75, maxMinutes: 90, repeatDays: 21 },
+  { name: 'Снятие чужого покрытия', minPrice: 300, maxPrice: 400, minMinutes: 15, maxMinutes: 20 },
+  { name: 'Укрепление / ремонт', minPrice: 300, maxPrice: 500, minMinutes: 15, maxMinutes: 30 },
+  { name: 'Дизайн', minPrice: 100, maxPrice: 500, minMinutes: 10, maxMinutes: 30 },
+  { name: 'Педикюр с покрытием', minPrice: 2000, maxPrice: 2500, minMinutes: 90, maxMinutes: 120, repeatDays: 35 },
+];
+
+export async function seedDefaultServices(db: PlannerDb = defaultDb): Promise<Service[]> {
+  const existing = await activeServices(db);
+  if (existing.length > 0) return existing;
+  const created: Service[] = [];
+  for (const draft of DEFAULT_SERVICES_PRESET) {
+    created.push(await addService(draft, db));
+  }
+  return created;
+}
+
 export function activeServices(db: PlannerDb = defaultDb): Promise<Service[]> {
   return db.services
     .filter((s) => !s.archived)
@@ -229,12 +247,17 @@ export interface NewVisit {
   durationMinutes: number;
   services: VisitService[];
   adjustment?: PriceAdjustment;
+  note?: string;
 }
 
 export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): Promise<Visit> {
   if (input.services.length === 0) throw new ValidationError('Выберите хотя бы одну услугу');
   if (!Number.isInteger(input.durationMinutes) || input.durationMinutes <= 0)
     throw new ValidationError('Длительность должна быть больше 0');
+  const note = input.note?.trim() || undefined;
+  if (note && note.length > 500) {
+    throw new ValidationError('Комментарий к визиту не должен превышать 500 символов');
+  }
 
   const { minBasePrice, maxBasePrice } = summarize(input.services);
   const adjustment: PriceAdjustment = input.adjustment ?? { kind: 'none' };
@@ -254,6 +277,7 @@ export async function createVisit(input: NewVisit, db: PlannerDb = defaultDb): P
     agreedMinPrice: priced.agreedMinPrice,
     agreedMaxPrice: priced.agreedMaxPrice,
     adjustment,
+    ...(note ? { note } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -291,6 +315,10 @@ export async function updateVisit(
   if (input.services.length === 0) throw new ValidationError('Выберите хотя бы одну услугу');
   if (!Number.isInteger(input.durationMinutes) || input.durationMinutes <= 0)
     throw new ValidationError('Длительность должна быть больше 0');
+  const note = input.note?.trim() || undefined;
+  if (note && note.length > 500) {
+    throw new ValidationError('Комментарий к визиту не должен превышать 500 символов');
+  }
 
   const { minBasePrice, maxBasePrice } = summarize(input.services);
   const adjustment: PriceAdjustment = input.adjustment ?? { kind: 'none' };
@@ -323,8 +351,9 @@ export async function updateVisit(
       throw new ValidationError(check.message);
     }
 
+    const { note: _oldNote, ...restExisting } = existing;
     updated = {
-      ...existing,
+      ...restExisting,
       clientId: input.clientId,
       start: input.start,
       durationMinutes: input.durationMinutes,
@@ -334,6 +363,7 @@ export async function updateVisit(
       agreedMinPrice: priced.agreedMinPrice,
       agreedMaxPrice: priced.agreedMaxPrice,
       adjustment,
+      ...(note ? { note } : {}),
       updatedAt: now(),
     };
     await db.visits.put(updated);

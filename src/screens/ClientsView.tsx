@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db, type Client } from '../db';
 import { ValidationError, addClient, allClients } from '../data/repo';
-import { matchesClient } from '../lib/phone';
+import { findDuplicatePhoneClient, matchesClient } from '../lib/phone';
 
 interface Props {
   onOpenClient: (clientId: string) => void;
@@ -27,6 +27,7 @@ export function ClientsView({ onOpenClient }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const filtered = (clients ?? []).filter((c) => matchesClient(c, query));
+  const duplicate = creating ? findDuplicatePhoneClient(clients ?? [], phone) : undefined;
 
   const create = async () => {
     try {
@@ -68,6 +69,21 @@ export function ClientsView({ onOpenClient }: Props) {
             Телефон
             <input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
           </label>
+          {duplicate && (
+            <div className="notice notice--warn" role="status">
+              <span>Этот номер уже есть у клиента «{duplicate.name}». </span>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setCreating(false);
+                  onOpenClient(duplicate.id);
+                }}
+              >
+                Открыть карточку
+              </button>
+            </div>
+          )}
           <label>
             Пожелания и особенности
             <textarea

@@ -23,6 +23,7 @@ import {
   recordVisitPayment,
   saveWorkingDay,
   searchClients,
+  seedDefaultServices,
   toggleNotePinned,
   updateClient,
   updateNote,
@@ -296,5 +297,38 @@ describe('repo', () => {
 
     await deleteNote(n1.id, db);
     expect((await allNotes(db)).map((n) => n.id)).toEqual([n2.id]);
+  });
+
+  it('DEV-15 и DEV-17: заполняет стартовый набор услуг и сохраняет заметку к конкретному визиту', async () => {
+    const seeded = await seedDefaultServices(db);
+    expect(seeded.length).toBe(5);
+    // Повторный вызов на непустом каталоге не дублирует услуги
+    expect((await seedDefaultServices(db)).length).toBe(5);
+
+    const client = await addClient('Полина', '', db);
+    const v = await createVisit(
+      {
+        clientId: client.id,
+        start: '2026-12-09T10:00',
+        durationMinutes: 90,
+        services: [snapshot(seeded[0]!)],
+        note: 'Красный френч к отпуску',
+      },
+      db,
+    );
+    expect(v.note).toBe('Красный френч к отпуску');
+
+    const cleared = await updateVisit(
+      v.id,
+      {
+        clientId: client.id,
+        start: '2026-12-09T10:00',
+        durationMinutes: 90,
+        services: [snapshot(seeded[0]!)],
+        note: '   ',
+      },
+      db,
+    );
+    expect(cleared.note).toBeUndefined();
   });
 });

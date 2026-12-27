@@ -668,3 +668,54 @@ describe('DEV-14 в интерфейсе', () => {
     await within(clientCard).findByText('Аллергия на кислотный праймер');
   });
 });
+
+describe('DEV-15 и DEV-17 в интерфейсе (Фаза 4)', () => {
+  it('заполняет типовые услуги, предупреждает о дубле номера, сохраняет заметку к визиту и готовит текст свободных окон', async () => {
+    await addClient('Наталья', '+7 (912) 555-66-77');
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // 1. Заполняем типовой каталог услуг одной кнопкой
+    await user.click(screen.getByRole('button', { name: 'Услуги' }));
+    await user.click(await screen.findByRole('button', { name: 'Заполнить типовые услуги' }));
+    await screen.findByText('Маникюр с покрытием');
+
+    // 2. Открываем запись, проверяем обнаружение дубликата телефона (через 8 вместо +7)
+    await user.click(screen.getByRole('button', { name: 'Календарь' }));
+    const fab = screen.getByRole<HTMLButtonElement>('button', { name: '+ Запись' });
+    await vi.waitFor(() => expect(fab.disabled).toBe(false));
+    await user.click(fab);
+
+    const form = screen.getByRole('dialog', { name: 'Новая запись' });
+    await user.click(within(form).getByRole('button', { name: '+ Новый клиент' }));
+    await user.type(within(form).getByLabelText('Телефон'), '8 912 555 66 77');
+    await within(form).findByText(/Этот номер уже есть у клиента «Наталья»/);
+    await user.click(within(form).getByRole('button', { name: 'Выбрать «Наталья»' }));
+
+    // 3. Выбираем свободное окно плашкой, отмечаем услугу и пишем заметку к визиту
+    await user.click(within(form).getByRole('button', { name: '09:00–18:00' }));
+    await user.click(await within(form).findByRole('checkbox', { name: /Маникюр с покрытием/ }));
+    await user.type(within(form).getByLabelText(/Заметка к визиту/), 'Красный френч к свадьбе');
+    await user.click(within(form).getByRole('button', { name: 'Сохранить запись' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // Заметка видна прямо на карточке визита в календаре и в деталях вместе с WhatsApp/Telegram
+    const visitCard = await screen.findByRole('button', { name: /Наталья/ });
+    expect(visitCard.textContent).toContain('09:00');
+    expect(visitCard.textContent).toContain('Красный френч к свадьбе');
+
+    await user.click(visitCard);
+    const details = await screen.findByRole('dialog', { name: 'Запись' });
+    expect(within(details).getByRole('link', { name: 'WhatsApp' }).getAttribute('href')).toBe(
+      'https://wa.me/79125556677',
+    );
+    await user.click(within(details).getByRole('button', { name: 'Назад' }));
+
+    // 4. Кнопка «Поделиться окнами» формирует готовый текст с оставшимся свободным окном 10:30–18:00
+    await user.click(await screen.findByRole('button', { name: 'Поделиться окнами' }));
+    const shareSheet = screen.getByRole('dialog', { name: 'Свободные окна' });
+    const slotsText = within(shareSheet).getByLabelText<HTMLTextAreaElement>('Текст свободных окон');
+    await vi.waitFor(() => expect(slotsText.value).toContain('10:30–18:00'));
+  });
+});

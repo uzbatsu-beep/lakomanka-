@@ -1,7 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import type { Service } from '../db';
-import { ValidationError, activeServices, addService, archiveService, updateService } from '../data/repo';
+import {
+  ValidationError,
+  activeServices,
+  addService,
+  archiveService,
+  seedDefaultServices,
+  updateService,
+} from '../data/repo';
 import { formatMoneyRange, formatRange } from '../lib/time';
 import { DEFAULT_REPEAT_DAYS } from '../lib/visit';
 
@@ -67,6 +74,22 @@ export function ServicesView() {
   return (
     <section className="screen">
       <h1>Услуги</h1>
+
+      {services && services.length === 0 && (
+        <div className="notice">
+          <p style={{ margin: '0 0 8px' }}>
+            Каталог пока пуст. Можно добавить услуги вручную ниже или заполнить типовой стартовый набор и
+            поправить цены под себя.
+          </p>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => void seedDefaultServices()}
+          >
+            Заполнить типовые услуги
+          </button>
+        </div>
+      )}
 
       {services && services.length > 0 && (
         <ul className="plain-list">

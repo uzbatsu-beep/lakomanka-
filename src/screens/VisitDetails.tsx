@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { db, type Client, type Visit } from '../db';
 import { ValidationError, cancelVisit, clearVisitPayment, recordVisitPayment } from '../data/repo';
 import { isVisitPaid } from '../lib/finance';
+import { telegramPhoneUrl, whatsappUrl } from '../lib/phone';
 import {
   datePart,
   formatDateLong,
@@ -99,11 +100,38 @@ export function VisitDetails({
             <h3>{client?.name ?? '…'} ›</h3>
           </button>
           {client?.phone && (
-            <a className="link-btn" href={`tel:${client.phoneDigits}`}>
-              {client.phone}
-            </a>
+            <div className="contact-links">
+              <a className="link-btn" href={`tel:${client.phoneDigits}`}>
+                {client.phone}
+              </a>
+              {whatsappUrl(client.phone) && (
+                <a
+                  className="pill"
+                  href={whatsappUrl(client.phone)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  WhatsApp
+                </a>
+              )}
+              {telegramPhoneUrl(client.phone) && (
+                <a
+                  className="pill"
+                  href={telegramPhoneUrl(client.phone)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Telegram
+                </a>
+              )}
+            </div>
           )}
           {client?.notes && <p className="client-note-inline">{client.notes}</p>}
+          {visit.note && (
+            <p className="visit-note-box">
+              <strong>К этому визиту:</strong> {visit.note}
+            </p>
+          )}
         </section>
 
         <ul className="plain-list">

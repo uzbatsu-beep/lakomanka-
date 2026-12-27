@@ -12,7 +12,13 @@ import {
   updateVisit,
   visitsOnDate,
 } from '../data/repo';
-import { availableMinutesFrom, checkSlot, workingDayFor } from '../lib/schedule';
+import {
+  availableMinutesFrom,
+  checkSlot,
+  computeFreeWindows,
+  fullDayClosure,
+  workingDayFor,
+} from '../lib/schedule';
 import {
   addMinutes,
   combine,
@@ -63,6 +69,7 @@ export function VisitForm({
   const [customPriceInput, setCustomPriceInput] = useState(
     editingVisit?.adjustment.kind === 'custom' ? String(editingVisit.adjustment.total) : '',
   );
+  const [visitNote, setVisitNote] = useState(editingVisit?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -113,6 +120,11 @@ export function VisitForm({
   const priced = applyPriceAdjustment(minBasePrice, maxBasePrice, adjustment);
 
   const workingDay = workingDays ? workingDayFor(date, workingDays) : undefined;
+  const dayClosure = workingDay && closed ? fullDayClosure(date, workingDay, closed) : undefined;
+  const freeWindows =
+    workingDay && closed && sameDayVisits && !dayClosure
+      ? computeFreeWindows(date, workingDay, closed, sameDayVisits, editingVisit?.id)
+      : [];
   const availMinutes =
     workingDay && closed && sameDayVisits
       ? availableMinutesFrom(start, workingDay, closed, sameDayVisits, editingVisit?.id)
@@ -147,6 +159,7 @@ export function VisitForm({
         durationMinutes: duration,
         services: chosen,
         adjustment,
+        note: visitNote,
       };
       if (editingVisit) {
         await updateVisit(editingVisit.id, payload);
@@ -211,6 +224,32 @@ export function VisitForm({
             />
           </label>
         </div>
+
+        {freeWindows.length > 0 && (
+          <div>
+            <p className="hint" style={{ marginBottom: '6px' }}>
+              Свободные окна на выбранный день:
+            </p>
+            <div className="pill-row">
+              {freeWindows.map((w) => {
+                const slotStart = timePart(w.start);
+                return (
+                  <button
+                    key={w.start}
+                    type="button"
+                    className={time === slotStart ? 'pill pill--active' : 'pill'}
+                    onClick={() => {
+                      setTime(slotStart);
+                      setError(null);
+                    }}
+                  >
+                    {slotStart}–{timePart(w.end)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <fieldset>
           <legend>Клиент</legend>
@@ -403,6 +442,15 @@ export function VisitForm({
             </dl>
           </>
         )}
+
+        <label>
+          Заметка к визиту (необязательно)
+          <input
+            value={visitNote}
+            onChange={(e) => setVisitNote(e.target.value)}
+            placeholder="Дизайн, повод, детали именно на этот раз…"
+          />
+        </label>
 
         {priced.error && <p className="error">{priced.error}</p>}
         {slotHint && !slotHint.ok && !error && <p className="error">{slotHint.message}</p>}

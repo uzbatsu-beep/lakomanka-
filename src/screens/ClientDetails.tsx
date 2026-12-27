@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { db, type Client, type Visit } from '../db';
 import { ValidationError, updateClient, visitsByClient } from '../data/repo';
 import { isVisitPaid } from '../lib/finance';
+import { telegramPhoneUrl, whatsappUrl } from '../lib/phone';
 import {
   datePart,
   formatDateShort,
@@ -119,9 +120,31 @@ export function ClientDetails({ clientId, onClose, onOpenVisit, onNewVisit, onMe
             <section>
               <h1>{client.name}</h1>
               {client.phone ? (
-                <a className="link-btn" href={`tel:${client.phoneDigits}`}>
-                  {client.phone}
-                </a>
+                <div className="contact-links">
+                  <a className="link-btn" href={`tel:${client.phoneDigits}`}>
+                    {client.phone}
+                  </a>
+                  {whatsappUrl(client.phone) && (
+                    <a
+                      className="pill"
+                      href={whatsappUrl(client.phone)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      WhatsApp
+                    </a>
+                  )}
+                  {telegramPhoneUrl(client.phone) && (
+                    <a
+                      className="pill"
+                      href={telegramPhoneUrl(client.phone)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Telegram
+                    </a>
+                  )}
+                </div>
               ) : (
                 <p className="hint">Телефон не указан</p>
               )}

@@ -64,6 +64,57 @@ function normalizeRemoteDoc(name: CollectionName, data: Record<string, unknown>)
   return data;
 }
 
+/**
+ * План безопасного слияния локальных и облачных записей при подключении устройства:
+ * - записи, которые есть только локально (созданы офлайн до входа), не теряются и отправляются в облако;
+ * - при наличии одной и той же записи с полем updatedAt побеждает более свежая версия.
+ */
+export function planCollectionMerge(
+  name: CollectionName,
+  localRows: readonly Record<string, unknown>[],
+  remoteRows: readonly Record<string, unknown>[],
+): {
+  toPutLocally: Record<string, unknown>[];
+  toUploadToCloud: Record<string, unknown>[];
+} {
+  const localByKey = new Map<string, Record<string, unknown>>();
+  for (const row of localRows) {
+    localByKey.set(primaryKeyOf(name, row), row);
+  }
+
+  const remoteByKey = new Map<string, Record<string, unknown>>();
+  for (const raw of remoteRows) {
+    const row = normalizeRemoteDoc(name, raw);
+    remoteByKey.set(primaryKeyOf(name, row), row);
+  }
+
+  const toPutLocally: Record<string, unknown>[] = [];
+  const toUploadToCloud: Record<string, unknown>[] = [];
+
+  for (const [key, remote] of remoteByKey) {
+    const local = localByKey.get(key);
+    if (!local) {
+      toPutLocally.push(remote);
+      continue;
+    }
+    const localUpdated = typeof local.updatedAt === 'string' ? local.updatedAt : undefined;
+    const remoteUpdated = typeof remote.updatedAt === 'string' ? remote.updatedAt : undefined;
+    if (localUpdated && remoteUpdated && localUpdated > remoteUpdated) {
+      toUploadToCloud.push(stripUndefined(local));
+    } else {
+      toPutLocally.push(remote);
+    }
+  }
+
+  for (const [key, local] of localByKey) {
+    if (!remoteByKey.has(key)) {
+      toUploadToCloud.push(stripUndefined(local));
+    }
+  }
+
+  return { toPutLocally, toUploadToCloud };
+}
+
 function formatSyncError(err: unknown): string {
   const code = (err as { code?: string })?.code;
   if (code === 'permission-denied') {
@@ -179,7 +230,8 @@ export function startCloudSync(
         }
         if (ops > 0) await batch.commit();
       } else {
-        // В облаке уже есть данные — применяем их локально
+        // В облаке уже есть данные — безопасно сливаем их с локальными записями без потери офлайн-правок
+        const uploadQueue: Array<{ name: CollectionName; key: string; payload: Record<string, unknown> }> = [];
         applyingRemote = true;
         try {
           await db.transaction(
@@ -200,14 +252,30 @@ export function startCloudSync(
                 const name = COLLECTIONS[i]!;
                 const snap = remoteSnapshots[i]!;
                 const table = getTable(db, name);
-                await table.clear();
-                const items = snap.docs.map((d) => normalizeRemoteDoc(name, d.data()));
-                if (items.length > 0) await table.bulkPut(items);
+                const localRows = await table.toArray();
+                const remoteRows = snap.docs.map((d) => d.data());
+                const { toPutLocally, toUploadToCloud } = planCollectionMerge(
+                  name,
+                  localRows,
+                  remoteRows,
+                );
+                if (toPutLocally.length > 0) await table.bulkPut(toPutLocally);
+                for (const item of toUploadToCloud) {
+                  uploadQueue.push({ name, key: primaryKeyOf(name, item), payload: item });
+                }
               }
             },
           );
         } finally {
           applyingRemote = false;
+        }
+
+        if (!stopped && uploadQueue.length > 0) {
+          const batch = writeBatch(fs);
+          for (const op of uploadQueue) {
+            batch.set(userDoc(op.name, op.key), op.payload);
+          }
+          await batch.commit();
         }
       }
 

@@ -1,7 +1,8 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import type { Client } from '../db';
-import { ValidationError, addClient, searchClients } from '../data/repo';
-import { phoneDigits } from '../lib/phone';
+import { ValidationError, addClient, allClients, searchClients } from '../data/repo';
+import { findDuplicatePhoneClient, phoneDigits } from '../lib/phone';
 
 interface Props {
   value: Client | null;
@@ -16,6 +17,7 @@ export function ClientPicker({ value, onChange }: Props) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const existingClients = useLiveQuery(() => allClients(), []);
 
   useEffect(() => {
     if (value) return;
@@ -41,6 +43,7 @@ export function ClientPicker({ value, onChange }: Props) {
   }
 
   if (creating) {
+    const duplicate = findDuplicatePhoneClient(existingClients ?? [], phone);
     const save = async () => {
       try {
         onChange(await addClient(name, phone));
@@ -60,6 +63,22 @@ export function ClientPicker({ value, onChange }: Props) {
           Телефон
           <input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </label>
+        {duplicate && (
+          <div className="notice notice--warn" role="status">
+            <span>Этот номер уже есть у клиента «{duplicate.name}». </span>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                onChange(duplicate);
+                setCreating(false);
+                setError(null);
+              }}
+            >
+              Выбрать «{duplicate.name}»
+            </button>
+          </div>
+        )}
         {error && <p className="error">{error}</p>}
         <div className="row">
           <button type="button" className="btn btn--primary" onClick={save}>

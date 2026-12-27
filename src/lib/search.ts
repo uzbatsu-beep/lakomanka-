@@ -59,6 +59,7 @@ export function searchAllData(
       const client = clientsById.get(v.clientId);
       if (client && matchesClient(client, trimmed)) return true;
       if (v.services.some((s) => norm(s.name).includes(q))) return true;
+      if (v.note && norm(v.note).includes(q)) return true;
       const d = datePart(v.start);
       if (d.includes(q)) return true;
       if (norm(formatDateShort(d)).includes(q) || norm(formatDateLong(d)).includes(q)) return true;

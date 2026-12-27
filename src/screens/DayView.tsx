@@ -11,7 +11,9 @@ import {
   CLOSED_KIND_LABELS,
   WEEKDAY_SHORT,
   buildDayTimeline,
+  computeFreeWindows,
   fullDayClosure,
+  type TimeInterval,
   workingDayFor,
 } from '../lib/schedule';
 import {
@@ -32,9 +34,17 @@ interface Props {
   onNewVisit: (date: string, time?: string) => void;
   onOpenVisit: (visit: Visit) => void;
   onGoToServices: () => void;
+  onShareFreeSlots?: (date: string, windows: TimeInterval[]) => void;
 }
 
-export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToServices }: Props) {
+export function DayView({
+  date,
+  onDateChange,
+  onNewVisit,
+  onOpenVisit,
+  onGoToServices,
+  onShareFreeSlots,
+}: Props) {
   const visits = useLiveQuery(() => visitsOnDate(date), [date]);
   const workingDays = useLiveQuery(() => getWorkingDays(), []);
   const closed = useLiveQuery(() => closedPeriodsOnDate(date), [date]);
@@ -51,6 +61,10 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
   const closure = workingDay && closed ? fullDayClosure(date, workingDay, closed) : undefined;
   const timeline =
     workingDay && closed && visits ? buildDayTimeline(date, workingDay, closed, visits) : undefined;
+  const freeWindows =
+    workingDay && closed && visits && !closure
+      ? computeFreeWindows(date, workingDay, closed, visits)
+      : [];
   const cancelled = (visits ?? []).filter((v) => v.status === 'cancelled');
   const dayFinance = visits ? summarizeDayFinance(visits, date) : undefined;
 
@@ -103,11 +117,24 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
         ))}
       </div>
 
-      {!isToday && (
-        <button type="button" className="link-btn" onClick={() => onDateChange(today())}>
-          Вернуться к сегодняшнему дню
-        </button>
-      )}
+      <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        {!isToday ? (
+          <button type="button" className="link-btn" onClick={() => onDateChange(today())}>
+            Вернуться к сегодняшнему дню
+          </button>
+        ) : (
+          <span />
+        )}
+        {onShareFreeSlots && freeWindows.length > 0 && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => onShareFreeSlots(date, freeWindows)}
+          >
+            Поделиться окнами
+          </button>
+        )}
+      </div>
 
       {dayFinance && dayFinance.paidCount > 0 && (
         <p className="hint">
@@ -157,6 +184,7 @@ export function DayView({ date, onDateChange, onNewVisit, onOpenVisit, onGoToSer
                     <span className="visit-card__body">
                       <strong>{clients?.get(v.clientId)?.name ?? '…'}</strong>
                       <span>{v.services.map((s) => s.name).join(' + ')}</span>
+                      {v.note && <span className="visit-card__note">{v.note}</span>}
                       {block.conflict && <em className="badge-warn">Затронута графиком — нужен перенос</em>}
                     </span>
                     <span

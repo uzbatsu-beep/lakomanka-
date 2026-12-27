@@ -124,9 +124,51 @@ legend {
   border-bottom: 1px solid var(--border);
 }
 
+.topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .topbar__brand {
   font-weight: 700;
   color: var(--accent);
+}
+
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.sync-badge__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.sync-badge--synced .sync-badge__dot {
+  background: #1b8a3b;
+}
+
+.sync-badge--syncing .sync-badge__dot {
+  background: #ef6c00;
+}
+
+.sync-badge--error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.sync-badge--error .sync-badge__dot {
+  background: var(--danger);
 }
 
 .topbar__actions {
@@ -1065,4 +1107,51 @@ legend {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ---------- Ускорители Фазы 4 ---------- */
+
+.visit-card__note {
+  font-size: 0.82rem;
+  color: var(--accent);
+}
+
+.visit-note-box {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+}
+
+.contact-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.contact-links a.pill {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.week-visits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.88rem;
+}
+
+.week-visits__time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
 }

@@ -82,6 +82,8 @@ export interface Visit {
   paidAmount?: number;
   /** Момент отметки оплаты ('YYYY-MM-DDTHH:mm') */
   paidAt?: string;
+  /** Необязательный комментарий к конкретному визиту */
+  note?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -235,6 +237,18 @@ export class PlannerDb extends Dexie {
     });
     // v7: личные заметки и инструкции мастера
     this.version(7).stores({
+      clients: 'id, name, phoneDigits',
+      services: 'id, name, archived',
+      workingDays: 'weekday',
+      closedPeriods: 'id, start, end',
+      visits: 'id, start, clientId, status',
+      messageTemplates: 'kind',
+      materials: 'id, name, archived',
+      expenses: 'id, date, materialId',
+      notes: 'id, updatedAt',
+    });
+    // v8: необязательная заметка к конкретному визиту (visit.note)
+    this.version(8).stores({
       clients: 'id, name, phoneDigits',
       services: 'id, name, archived',
       workingDays: 'weekday',

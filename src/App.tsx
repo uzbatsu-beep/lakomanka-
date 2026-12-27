@@ -3,6 +3,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { db, type Client, type TemplateKind, type Visit } from './db';
+import {
+  FreeSlotsShareSheet,
+  type FreeSlotsShareTarget,
+} from './components/FreeSlotsShareSheet';
 import { MessageComposer } from './components/MessageComposer';
 import { SearchSheet } from './components/SearchSheet';
 import { daysSinceBackup, getLastBackupAt, isBackupOverdue } from './lib/backup';
@@ -32,6 +36,7 @@ type Overlay =
   | { kind: 'visit'; visit: Visit }
   | { kind: 'client'; clientId: string }
   | { kind: 'message'; client?: Client; visit?: Visit; initialKind?: TemplateKind }
+  | { kind: 'freeSlots'; target: FreeSlotsShareTarget }
   | { kind: 'search' }
   | null;
 
@@ -91,7 +96,32 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="topbar__brand">Лакоманка</span>
+        <div className="topbar__left">
+          <span className="topbar__brand">Лакоманка</span>
+          {user && (
+            <button
+              type="button"
+              className={`sync-badge sync-badge--${syncState.status}`}
+              aria-label={
+                syncState.status === 'synced'
+                  ? 'Облако синхронизировано'
+                  : syncState.status === 'syncing'
+                    ? 'Синхронизация с облаком'
+                    : 'Ошибка синхронизации с облаком'
+              }
+              onClick={() => setTab('backup')}
+            >
+              <span className="sync-badge__dot" aria-hidden="true" />
+              <span>
+                {syncState.status === 'synced'
+                  ? 'Облако'
+                  : syncState.status === 'syncing'
+                    ? 'Синхр…'
+                    : 'Ошибка'}
+              </span>
+            </button>
+          )}
+        </div>
         <div className="topbar__actions">
           <button
             type="button"
@@ -167,6 +197,9 @@ export function App() {
                 onNewVisit={(visitDate, time) => setOverlay({ kind: 'newVisit', date: visitDate, time })}
                 onOpenVisit={(visit) => setOverlay({ kind: 'visit', visit })}
                 onGoToServices={() => setTab('services')}
+                onShareFreeSlots={(targetDate, windows) =>
+                  setOverlay({ kind: 'freeSlots', target: { kind: 'day', date: targetDate, windows } })
+                }
               />
             ) : calendarMode === 'week' ? (
               <WeekView
@@ -174,6 +207,9 @@ export function App() {
                 onDateChange={setDate}
                 onOpenDay={openDay}
                 onNewVisit={(visitDate, time) => setOverlay({ kind: 'newVisit', date: visitDate, time })}
+                onShareWeekSlots={(days) =>
+                  setOverlay({ kind: 'freeSlots', target: { kind: 'week', days } })
+                }
               />
             ) : (
               <RemindersView
@@ -303,6 +339,9 @@ export function App() {
           initialKind={overlay.initialKind}
           onClose={() => setOverlay(null)}
         />
+      )}
+      {overlay?.kind === 'freeSlots' && (
+        <FreeSlotsShareSheet target={overlay.target} onClose={() => setOverlay(null)} />
       )}
       {overlay?.kind === 'search' && (
         <SearchSheet
